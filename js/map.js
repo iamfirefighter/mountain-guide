@@ -102,7 +102,7 @@ export async function createMap(el, { key, center, level }) {
     // 가장 가까운 주차장(카카오 장소) → [이름, 위도, 경도] 또는 null
     parking(lat, lon) {
       return new Promise(res => new K.services.Places().categorySearch('PK6', (r, st) =>
-        res(st === K.services.Status.OK && r[0] ? [r[0].place_name, Number(r[0].y), Number(r[0].x)] : null),
+        res(st === K.services.Status.OK ? r.map(x => [x.place_name, Number(x.y), Number(x.x)]) : []),
       { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
     // 정확한 자리에는 과녁 점을, 이름표는 그 위에 띄운다.

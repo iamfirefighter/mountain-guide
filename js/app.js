@@ -8,12 +8,12 @@ import { createSimpleMap } from './simple-map.js';
 import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
-import { makeLink, parseLink, message, cardText } from './share.js';
+import { makeLink, parseLink, message, cardText, driveLink } from './share.js';
 import { askLink, askText, cleanPhone, smsHref } from './ask.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { watchNight } from './night.js';
-import { away, nearest, doubt, label, plainWords } from './rescue.js';
+import { away, nearest, apart, doubt, label, plainWords } from './rescue.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -132,22 +132,20 @@ function askCard() {
   });
 }
 
-// 카드 아래 '가까운 헬기장·입구·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
-const nearBox = '<div class="near wait" id="near">가까운 헬기장·입구·주차장을 찾는 중…</div>';
+// 카드 아래 '가까운 헬기장·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
+// 산림청 '시종점'은 등산로 조각의 끝점이라 능선 위에도 있다. 산 입구로 안내하지 않는다.
+const nearBox = '<div class="near wait" id="near">가까운 헬기장·주차장을 찾는 중…</div>';
 async function fillNear(lat, lon) {
   const seq = cardSeq;
   await helisReady;
   const pads = nearest(helis, lat, lon, 2, 30).map(r => ({ ...r, kind: '헬기장', mtn: r.row[3] }));
-  const gates = Object.values(await nearbyTiles(lat, lon)).flatMap(t => t.points).filter(p => p.kind === 'entrance')
-    .map(p => [p.name, p.lat, p.lon, p.mtn]);
-  const gate = nearest(gates, lat, lon, 1, 30).map(r => ({ ...r, kind: '입구', mtn: r.row[3] }));
   const draw = (park, parkNote) => {
     const el = $('near');
     if (seq !== cardSeq || !el) return;
-    const list = [...pads, ...gate, ...park];
+    const list = [...pads, ...park];
     el.classList.remove('wait');
-    el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<button type="button" data-n="${i}">
-      <b>${r.kind}</b><span>${esc(plainWords(label(r.row[0], r.mtn)))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
+    el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}">
+      <b>${r.kind}</b><span>${esc(plainWords(label(r.row[0], r.mtn)))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>${r.kind === '헬기장' ? '' : `<a href="${esc(driveLink(plainWords(label(r.row[0], r.mtn)), r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${r.kind}까지 카카오맵 길찾기">길찾기</a>`}</div>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
       ${pads.length ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
       <p>헬기장은 대부분 2016년 자료입니다. 지금 내릴 수 있는지는 항공대에 확인하세요.</p>`;
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -160,11 +158,11 @@ async function fillNear(lat, lon) {
   draw([], '찾는 중…');
   // 걸어가며 자꾸 새로 그릴 때 카카오에 매번 묻지 않도록 300m 안에서는 앞의 답을 쓴다.
   if (!lastPark || away(lat, lon, lastPark.lat, lastPark.lon).m > 300) {
-    const row = navigator.onLine && map ? await map.parking(lat, lon) : null;
-    lastPark = row && { lat, lon, row };
+    const rows = navigator.onLine && map ? await map.parking(lat, lon) : [];
+    lastPark = rows.length ? { lat, lon, rows } : null;
   }
-  const p = lastPark?.row;
-  if (p) draw([{ row: p, kind: '주차장', ...away(lat, lon, p[1], p[2]) }]);
+  const parks = lastPark ? apart(lastPark.rows, lat, lon, 2, 1000) : [];
+  if (parks.length) draw(parks.map(r => ({ ...r, kind: '주차장' })));
   else draw([], navigator.onLine && !map?.simple ? '10km 안에서 못 찾음' : '인터넷이 있어야 찾습니다');
 }
 
@@ -254,7 +252,7 @@ function placeCard(p) {
   if (p.kind === 'sign') return signCard(p);
   const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
   showCard(`<h2>${esc(plainWords(p.name) || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
-    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
+    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '등산로 끝점·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, plainWords(p.name) || KIND[p.kind] || '지점')}`);
   fillNear(p.lat, p.lon);

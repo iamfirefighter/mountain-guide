@@ -100,7 +100,10 @@ main{flex:1;position:relative;min-height:0}
 .near:empty{display:none}
 .near h3{font-size:14px;margin:0 0 4px}
 .near small,.near p{color:var(--muted);font-size:12px;font-weight:400;margin:6px 0 0}
-.near button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--line);background:none;padding:6px 0;font-size:14px;color:var(--ink);text-align:left}
+.near button{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;border:0;background:none;padding:6px 0;font-size:14px;color:var(--ink);text-align:left}
+.near-row{display:flex;align-items:center;gap:10px;min-height:56px;border-bottom:1px solid var(--line)}
+.near-row a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 13px;border-radius:8px;background:var(--act);color:var(--on-act);font-size:14px;font-weight:700;text-decoration:none}
+.near-row a:focus-visible{outline:3px solid #ffb648;outline-offset:2px}
 .near button:hover{background:var(--soft)}
 .near b{flex:none;width:46px;color:var(--navy)}
 .near span{flex:1;min-width:0}

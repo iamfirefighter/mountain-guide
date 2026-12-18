@@ -27,3 +27,10 @@ export function cardText({ title, tags, rows }) {
 }
 
 export const message = (name, nppn, url) => [`[산악길라잡이] ${name}`, nppn && `국가지점번호 ${nppn}`, url].filter(Boolean).join('\n');
+
+// 카카오맵 길찾기. 도착지 이름과 좌표만 넘긴다(구조대상자 위치는 보내지 않는다).
+// 쉼표와 빗금은 카카오 주소에서 칸을 나누는 글자라 이름에서 뺀다.
+export function driveLink(name, lat, lon) {
+  const n = (name ?? '').replace(/[,/?#%\\]+/g, ' ').trim().slice(0, NAME_MAX) || '도착지';
+  return `https://map.kakao.com/link/to/${encodeURIComponent(n)},${lat.toFixed(5)},${lon.toFixed(5)}`;
+}

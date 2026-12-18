@@ -1,4 +1,4 @@
-// 가까운 헬기장·입구·주차장: 직선거리와 방향.
+// 가까운 헬기장·주차장: 직선거리와 방향.
 const DIR = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
 
 export function away(lat, lon, lat2, lon2) {
@@ -13,6 +13,15 @@ export function away(lat, lon, lat2, lon2) {
 export function nearest(rows, lat, lon, count, maxKm) {
   return rows.map(row => ({ row, ...away(lat, lon, row[1], row[2]) }))
     .filter(r => r.m <= maxKm * 1000).sort((a, b) => a.m - b.m).slice(0, count);
+}
+
+// 가까운 순으로 고르되, 이미 고른 곳에서 gapM 안에 있는 것은 같은 곳으로 보고 건너뛴다.
+export function apart(rows, lat, lon, count, gapM) {
+  const out = [];
+  for (const r of nearest(rows, lat, lon, rows.length, Infinity)) {
+    if (out.length < count && out.every(o => away(o.row[1], o.row[2], r.row[1], r.row[2]).m > gapM)) out.push(r);
+  }
+  return out;
 }
 
 export const doubt = name => /착륙\s*불가/.test(name) ? '착륙 불가로 적힘'
