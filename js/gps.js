@@ -1,5 +1,8 @@
 // 내 위치 따라가기. 찾는 중인지, 왜 안 되는지를 꼭 말해 준다.
-// onFix({lat, lon, acc, first}) · onStatus(글, 멈췄는지). 돌려주는 함수를 부르면 멈춘다.
+// onFix({lat, lon, acc, alt(m 또는 null), first}) · onStatus(글, 멈췄는지). 돌려주는 함수를 부르면 멈춘다.
+// 휴대폰에 따라 해수면이 아닌 다른 기준으로 재서 한국에서는 20~30m 높게 나올 수 있다.
+export const altText = alt => alt === null ? '고도: 아직 못 잡음(PC는 안 나옴)' : `고도 약 ${alt}m (GPS라 실제와 수십 m 차이 날 수 있음)`;
+
 export function follow(geo, { onFix, onStatus }) {
   if (!geo) { onStatus('이 기기에서는 위치를 쓸 수 없습니다.', true); return () => {}; }
   let got = false, id = null, done = false;
@@ -9,7 +12,7 @@ export function follow(geo, { onFix, onStatus }) {
     ({ coords: c }) => {
       if (done) return;
       const first = !got; got = true;
-      onFix({ lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy), first });
+      onFix({ lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy), alt: Number.isFinite(c.altitude) ? Math.round(c.altitude) : null, first });
     },
     err => {
       if (done) return;

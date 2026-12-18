@@ -1,6 +1,6 @@
 // 서비스워커: 앱 파일은 설치 때 저장. 네트워크 먼저, 안 되거나 WAIT_MS 넘게 늦으면 저장본.
 // 카카오 지도는 저장하지 않는다. 신호가 없으면 화면이 간이 지도(js/simple-map.js)로 바꿔 그린다.
-const APP = 'sanak-app-v7', DATA = 'sanak-data', WAIT_MS = 5000;
+const APP = 'sanak-app-v8', DATA = 'sanak-data', WAIT_MS = 5000;
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/config.js', 'js/map.js', 'js/simple-map.js', 'js/gps.js', 'js/coord.js', 'js/layers.js', 'js/share.js',
   'js/search.js',
   'js/nppn.js', 'js/korean.js', 'js/tiles.js', 'data/manifest.json', 'data/index.json'];

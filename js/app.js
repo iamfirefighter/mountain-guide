@@ -5,7 +5,7 @@ import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
-import { follow } from './gps.js';
+import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message } from './share.js';
@@ -136,6 +136,16 @@ function signCard(p) {
     <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}`);
 }
 
+// 자리를 모르는 봉우리: 틀린 자리를 찍지 않고 코스 범위만 네모로 보여 준다.
+function unknownCard(e) {
+  cardSeq++;
+  const [south, west, north, east] = e[6].box;
+  showCard(`<h2>${esc(e[0])}</h2><span class="tag warn">정확한 위치 모름</span>
+    <p>이 봉우리로 가는 코스는 있지만 봉우리 자리를 확인하지 못했습니다. 빨간 네모 안 어딘가입니다. 지도 글씨에서 같은 이름을 찾아보세요.</p>
+    <dl><dt>출처</dt><dd>${srcLine(e[5], 'peak')}</dd></dl>`);
+  map?.showRects([{ south, west, north, east }], panelPad());
+}
+
 function placeCard(p) {
   cardSeq++;
   if (p.kind === 'sign') return signCard(p);
@@ -144,7 +154,7 @@ function placeCard(p) {
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
     ${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
 }
 
 async function courseCard(entry) {
@@ -236,13 +246,15 @@ function listHtml(results, head) {
   return `<div class="r-head">${esc(head)}</div><ul>${results.map((x, i) => {
     const e = x.entry, extra = e[6] ?? {};
     const label = e[1] === 'course' && extra.course && extra.course !== e[0] ? `${e[0]} — ${extra.course}` : e[0];
-    return `<li><button data-i="${i}"><span class="r-name">${esc(label)}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
+    return `<li><button data-i="${i}"><span class="r-name">${esc(label)}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${extra.unknown ? '정확한 위치 모름' : esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
   }).join('')}</ul>`;
 }
 
 function bindResults(results) {
   $('results').querySelectorAll('button[data-i]').forEach(btn => btn.addEventListener('click', async () => {
     const e = results[Number(btn.dataset.i)].entry;
+    $('panel').scrollTop = 0;   // 카드는 목록 위에 있다
+    if (e[6]?.unknown) { map?.clearPins(); return unknownCard(e); }
     if (map) { map.clearPins(); map.panTo(e[2], e[3], 4); map.pin(e[2], e[3], e[0]); }
     if (e[1] === 'course') return courseCard(e);
     if (e[1] === 'sign' && e[6]?.sign) return signCard(e[6].sign);
@@ -266,10 +278,15 @@ function buttons() {
     const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
     if (!on) { stopGps?.(); stopGps = null; map?.clearMe(); return; }
+    let at = null;
     stopGps = follow(navigator.geolocation, {
-      onFix({ lat, lon, acc, first }) {
+      async onFix({ lat, lon, acc, alt, first }) {
         map?.setMe(lat, lon); map?.panTo(lat, lon);
-        if (first) pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`);
+        const showAlt = () => { const el = $('gps-alt'); if (el) el.textContent = altText(alt); };
+        // 내 위치 카드가 떠 있는 동안 20m 넘게 움직이면 좌표도 새로 적는다.
+        const moved = first || ($('gps-alt') && Math.hypot(lat - at.lat, (lon - at.lon) * 0.8) * 111320 > 20);
+        if (moved) { at = { lat, lon }; await pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`, `<span class="tag info" id="gps-alt">${altText(alt)}</span>`); }
+        showAlt();
       },
       onStatus(text, stopped) {
         cardSeq++;
