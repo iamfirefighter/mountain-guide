@@ -111,7 +111,7 @@ function trailCard(t) {
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
   if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
-  if (t.closed) tags.push('<span class="tag warn">통제 구간</span>');
+  if (t.closed) tags.push('<span class="tag warn">과거 자료에 통제로 표시된 구간 — 현재 통제 여부는 확인 필요</span>');
   const time = [t.up_min && `오르막 ${t.up_min}분`, t.down_min && `내리막 ${t.down_min}분`].filter(Boolean).join(' · ');
   showCard(`<h2>${esc(t.name || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
     ${t.mtn ? `<dt>산</dt><dd>${esc(t.mtn)}</dd>` : ''}

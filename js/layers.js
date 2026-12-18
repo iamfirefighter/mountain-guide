@@ -1,6 +1,6 @@
 // 범례: 지도에 그리는 선·마크의 종류와 켜고 끄기. icon은 범례에 그릴 모양(css .lg-…).
 export const LAYERS = [
-  { id: 'official', name: '공식 등산로', note: '산림청·국립공원 (회색은 통제 구간)' },
+  { id: 'official', name: '공식 등산로', note: '산림청·국립공원. 회색: 과거 자료상 통제(실시간 아님)' },
   { id: 'gpx', name: '봉우리 대표 코스', note: '실제로 걸은 GPS 기록' },
   { id: 'osm', name: 'OSM 길', note: '비공식. 확대하면 보입니다' },
   { id: 'peak', name: '봉우리' },
