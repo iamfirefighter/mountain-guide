@@ -4,7 +4,7 @@ import { away } from './rescue.js';
 
 const MOST = 5, STARTS = 3, OTHER_M = 1000, SURE = 10;   // SURE: 차를 댈 수 있는지 모르는 출발점은 10분 넘게 빨라야 앞에 온다
 
-export const isStart = r => r.row[3] === 'start';
+export const isStart = r => !!r.row[3];     // 'start' 등산로 출발점, 'road' 찻길이 끝나는 곳. 둘 다 차를 댈 수 있는지는 모른다
 
 // 끝까지 이어지는 주차장을 걷는 시간 순으로. 하나도 없으면 가장 가까이 가서 끊기는 곳을 준다.
 // starts: 주차장이 아닌 등산로 출발점([이름, 위도, 경도, 'start']). 신호가 없어도 쓸 수 있다.
@@ -20,27 +20,42 @@ export function walkable(net, rows, to, starts = []) {
 export function rank(list, cars) {
   const all = list.map((r, i) => ({ ...r, car: cars?.[i] ?? null, total: cars?.[i] ? Math.round(cars[i].min + r.w.min) : null }));
   const weight = r => (r.total ?? r.w.min) + (isStart(r) ? SURE : 0);
-  all.sort((a, b) => (a.total === null) - (b.total === null) || (a.w.reached && b.w.reached ? weight(a) - weight(b) : 0));
+  all.sort((a, b) => b.w.reached - a.w.reached || (a.total === null) - (b.total === null) || (a.w.reached && b.w.reached ? weight(a) - weight(b) : 0));
   const [first, ...rest] = all;
   if (!first) return [];
+  // 차 시간을 못 받은 주차장이 더 가까이 있으면 빼지 않고 둘째로 알려 준다.
+  const unknown = first.total !== null && rest.filter(r => r.total === null && r.w.reached && r.w.min < first.w.min).sort((a, b) => a.w.min - b.w.min)[0];
+  if (unknown) return [first, { ...unknown, noCar: true }];
   // 출발점이 앞이면 둘째는 확실한 주차장을 보여 준다.
   const other = (isStart(first) && rest.find(r => !isStart(r))) || rest.find(r => away(first.row[1], first.row[2], r.row[1], r.row[2]).m >= OTHER_M) || rest[0];
   return other ? [first, other] : [first];
 }
 
 const km = m => m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`;
-export function wayText({ w, car }) {
-  return [`${car ? `차 ${car.min}분 + ` : ''}도보 ${Math.round(w.min)}분`, km(w.m), w.up >= 10 && `오르막 ${Math.round(w.up)}m`,
-    !w.reached && `여기서 끊김, 직선 ${km(w.leftM)} 남음`, w.off && '비법정·출입금지로 적힌 길 포함',
+export function wayText({ w, car, noCar }) {
+  if (!w.reached) return `등산로가 중간에 끊김 · 거기서 직선 ${km(w.leftM)} 남음`;
+  return [noCar && '차 시간 모름', `${car ? `차 ${car.min}분 + ` : ''}도보 ${Math.round(w.min)}분`, km(w.m + (w.startM ?? 0) + (w.endM ?? 0)), w.up >= 10 && `오르막 ${Math.round(w.up)}m`,
+    w.direct && '등산로 없이 직선거리', w.off && '비법정·출입금지로 적힌 길 포함',
     w.guessed && '시간은 어림'].filter(Boolean).join(' · ');
 }
 
 const spot = (lat, lon) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 export const carUrl = (proxy, from, list) => `${proxy}/car?${new URLSearchParams({ from: spot(from.lat, from.lon), to: list.map(r => spot(r.row[1], r.row[2])).join(';') })}`;
-export async function carTimes(proxy, from, list) {
+export async function carTimes(proxy, from, list, waitMs = 10000) {
   try {
-    const r = await fetch(carUrl(proxy, from, list), { signal: AbortSignal.timeout(10000) });
+    const r = await fetch(carUrl(proxy, from, list), { signal: AbortSignal.timeout(waitMs) });
     const got = r.ok ? await r.json() : null;
     return Array.isArray(got) && got.some(Boolean) ? got : null;
   } catch { return null; }
+}
+
+// 상대 가까이까지 찻길이 있으면 그 끝에서 걷는 길. car: 상대 위치를 목적지로 물은 답(end: 찻길이 끝나는 자리).
+const DIRECT_M = 300, OFF_PACE = 25;
+export function roadEnd(net, car, to) {
+  if (!car?.end) return null;
+  const [lat, lon] = car.end, gap = away(lat, lon, to.lat, to.lon).m;
+  const w = walk(net, { lat, lon }, to), off = gap / 1000 * OFF_PACE;
+  const row = ['찻길 끝', lat, lon, 'road'];
+  if (gap <= DIRECT_M && !(w?.reached && w.min <= off * 3)) return { row, w: { reached: true, direct: true, m: gap, min: off, up: 0, leftM: 0, path: [[lon, lat], [to.lon, to.lat]] } };
+  return w?.reached ? { row, w } : null;
 }
