@@ -15,6 +15,8 @@ import { onHold } from './hold.js';
 import { watchNight } from './night.js';
 import { network } from './walk.js';
 import { walkable, rank, isStart, wayText, carTimes } from './ways.js';
+import { COURSES, plan, fillTrails, between } from './courses.js';
+import { elapsed, flood, guess, reachable, reachTiles } from './guess.js';
 import { away, nearest, apart, doubt, label, plainWords } from './rescue.js';
 
 const $ = id => document.getElementById(id);
@@ -183,7 +185,7 @@ async function fillWays(seq, list, lat, lon) {
     if (seq !== cardSeq || !el) return;
     const two = rank(list, cars);
     el.innerHTML = `<h3>가는 길 <small>${cars ? '차 + 도보' : '걷는 시간'}</small></h3>${two.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}" aria-pressed="false">
-      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? `${r.total ?? Math.round(r.w.min)}분` : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">주차장 아님 · 차 댈 자리 위성으로 보기</button>` : ''}`).join('')
+      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? `${r.total ?? Math.round(r.w.min)}분` : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">주차장 아님 · 주차위치 위성으로 보기</button>` : ''}`).join('')
       || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 거리와 경사로 계산한 보통 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
     el.querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('button[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b));
@@ -217,10 +219,123 @@ function showWay(r, lat, lon) {
   map.fit([[lat, lon], [r.row[1], r.row[2]], ...path.map(([x, y]) => [y, x])], panelPad());
 }
 
+// 위치추정: 출발한 곳을 1초 눌러 찍고 출발 시각을 넣으면 지금쯤 있을 구간을 칠한다.
+// est가 있는 동안은 길게 누르기와 지점 누르기가 출발점 찍기가 된다.
+let est = null, estSeq = 0;
+function stopEst() {
+  if (!est) return;
+  clearInterval(est.tick); est = null; estSeq++;
+  $('btn-est').setAttribute('aria-pressed', false); $('hold-hint').hidden = true;
+}
+function startEst() {
+  stopEst(); cardSeq++;
+  est = { start: null, time: '', goal: '', out: null, pick: 'start', course: null, back: false, from: 0, peaks: [], net: null, flood: null, points: [], tick: setInterval(() => estResult(false), 60000) };
+  $('btn-est').setAttribute('aria-pressed', true);
+  map?.clearPins(); showResults(''); estCard();
+}
+function estCard() {
+  showCard(`<h2>위치추정</h2>
+    <div id="est-out" role="status"></div>
+    <p class="step"><label>종주코스 <select id="est-course"><option value="">아님 · 직접 찍기</option>${COURSES.map((c, i) => `<option value="${i}"${c === est.course ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label></p>
+    ${est.course ? `<p class="step done"><b class="no">1</b><label>출발한 곳 <select id="est-from">${plan(est.course, est.back).all.slice(0, -1).map((p, i) => `<option value="${i}"${i === est.from ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></p>
+    <div class="ago"><button type="button" id="est-back">내려올 곳: ${esc(est.out.name)} · 반대로 바꾸기</button></div>` : ''}
+    <p class="step${est.start ? ' done' : ''}"${est.course ? ' hidden' : ''}><b class="no">1</b><span>${est.start ? `출발: <strong>${esc(est.start.name)}</strong>${est.pick === 'out' ? '' : '<small>다른 곳을 1초 누르면 바뀝니다</small>'}`
+      : '지도에서 <strong>출발한 곳을 1초 누르세요</strong><small>산 이름을 검색해서 찾아가도 됩니다</small>'}</span></p>
+    <p class="step"><b class="no">2</b><label>출발 시각 <input id="est-time" type="time" value="${esc(est.time)}"></label></p>
+    <div class="ago">${[1, 2, 3, 4].map(h => `<button type="button" data-h="${h}">${h}시간 전</button>`).join('')}</div>
+    ${est.course ? '' : `<p class="step"><b class="no">3</b><label>가려던 목적지 <select id="est-goal"><option value="">모름</option>${est.peaks.map(p => `<option${p.name === est.goal ? ' selected' : ''} value="${esc(p.name)}">${esc(plainWords(p.name))} (보통 ${spell(p.min)})</option>`).join('')}</select></label></p>
+    <p class="step"><b class="no">4</b><span>${est.pick === 'out' ? '지도에서 <strong>내려올 곳을 1초 누르세요</strong>' : est.out ? `내려올 곳: <strong>${esc(est.out.name)}</strong>` : '내려올 곳: <strong>출발한 곳으로 되돌아옴</strong>'}</span></p>
+    <div class="ago"><button type="button" id="est-way">${est.pick === 'out' || est.out ? '되돌아오는 코스로 바꾸기' : '다른 곳으로 넘어가는 코스'}</button></div>`}`);
+  const time = $('est-time');
+  time.addEventListener('change', () => { est.time = time.value; estLoad(); });
+  $('est-way')?.addEventListener('click', () => {
+    if (est.pick === 'out' || est.out) { est.pick = 'start'; est.out = null; estPins(); } else est.pick = 'out';
+    estCard();
+  });
+  $('est-course').addEventListener('change', e => {
+    Object.assign(est, { course: COURSES[e.target.value] ?? null, back: false, from: 0, goal: '', pick: 'start', start: null, out: null });
+    estCourse();
+  });
+  $('est-from')?.addEventListener('change', e => { est.from = Number(e.target.value); estCourse(); });
+  $('est-back')?.addEventListener('click', () => { est.back = !est.back; est.from = 0; estCourse(); });
+  $('est-goal')?.addEventListener('change', e => { est.goal = e.target.value; estResult(); });
+  $('card').querySelectorAll('.ago button[data-h]').forEach(b => b.addEventListener('click', () => {
+    const d = new Date(Date.now() - Number(b.dataset.h) * 3600000);
+    est.time = time.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    estLoad();
+  }));
+  estResult();
+}
+const spell = min => { const m = Math.round(min); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`; };
+// 고른 종주코스의 출발·도착을 찍고 코스 전체가 보이게 한다.
+function estCourse() {
+  map.clearPins(); map.pickTrails([]);
+  if (!est.course) { estSeq++; estCard(); return; }
+  const p = plan(est.course, est.back, est.from);
+  Object.assign(est, { start: { ...p.start, fixed: true }, out: { ...p.out, fixed: true }, via: p.via });
+  $('hold-hint').hidden = true; estPins();
+  map.fit(p.all.map(x => [x.lat, x.lon]), panelPad());
+  estLoad();
+}
+function estPins() {
+  map.clearPins();
+  if (est.start) map.pin(est.start.lat, est.start.lon, '출발');
+  if (est.out) map.pin(est.out.lat, est.out.lon, '내려올 곳');
+}
+// 지도에서 누른 곳을 출발점(또는 내려올 곳)으로 삼는다.
+function estPlace(lat, lon, name) {
+  if (est.course) Object.assign(est, { course: null, out: null });      // 지도를 누르면 직접 찍기로 돌아간다
+  est[est.pick] = { lat, lon, name: name || '', fixed: !!name };
+  est.pick = 'start'; $('hold-hint').hidden = true;
+  estPins(); estLoad();
+}
+// 걸은 시간과 내려올 곳에 맞춰 둘레 자료를 불러와 다시 계산한다.
+async function estLoad() {
+  if (!est.start) { estCard(); return; }
+  const seq = ++estSeq, { start, out } = est, course = est.course;
+  $('est-out').innerHTML = '<p>계산 중…</p>';
+  const tiles = course ? Object.assign({}, ...await Promise.all(plan(course).all.map(p => nearbyTiles(p.lat, p.lon)))) : await nearbyTiles(start.lat, start.lon, reachTiles(start, elapsed(est.time), out));
+  if (seq !== estSeq || !est) return;
+  const all = Object.values(tiles), key = Object.keys(tiles).sort().join() + (course?.fill ? course.name : ''), points = all.flatMap(x => x.points);
+  if (lastNet?.key !== key) lastNet = { key, net: network([...new Map([...all.flatMap(x => x.trails), ...fillTrails(course)].map(t => [t.id, t])).values()]) };
+  const named = points.filter(p => p.name && (p.kind === 'entrance' || p.kind === 'peak'))
+    .map(p => [/시종점|시점|종점/.test(p.name) ? `${(p.mtn || '').split('_')[0]} 등산로 출발점`.trim() : plainWords(p.name), p.lat, p.lon]);
+  for (const p of [start, out]) if (p && !p.fixed) { const [by] = nearest(named, p.lat, p.lon, 1, 0.3); p.name = by ? `${by.row[0]} 근처` : '찍은 곳'; }
+  Object.assign(est, { net: lastNet.net, points, flood: flood(lastNet.net, start) });
+  est.peaks = est.flood && !course ? reachable(est.net, start, points, est.flood).slice(0, 80) : [];
+  if (!est.peaks.some(p => p.name === est.goal)) est.goal = '';
+  estCard();
+}
+// fit: 구간이 다 보이게 지도를 맞춘다(1분마다 다시 셀 때는 보던 자리를 그대로 둔다)
+function estResult(fit = true) {
+  const out = $('est-out');
+  if (!est || !out) return;
+  map?.pickTrails([]);
+  const min = elapsed(est.time);
+  if (!est.start || min === null) { out.innerHTML = ''; return; }
+  const goal = est.peaks.find(p => p.name === est.goal) ?? null, exit = est.out, g = guess(est.net, est.start, min, est.course ? { via: est.via, out: exit, f: est.flood } : { goal, out: exit, f: est.flood }), leg = est.course && g ? between(g.passes, min) : null;
+  if (!g && est.flood && exit) { out.innerHTML = '<p class="tag warn">두 곳이 등산로로 이어지지 않아 계산할 수 없습니다. 내려올 곳을 다른 등산로 입구로 바꿔 보세요.</p>'; return; }
+  if (!g) { out.innerHTML = '<p class="tag warn">출발한 곳 1.5km 안에 등산로가 없습니다. 출발점을 다시 찍어 주세요.</p>'; return; }
+  const say = { up: '올라가는 중', top: '봉우리 근처', down: '내려오는 중', way: '넘어가는 중', late: '거의 다 내려왔을 시간', back: '이미 내려왔을 시간' }[g.phase];
+  const seen = [...new Set(est.points.filter(p => (p.kind === 'peak' || p.kind === 'landmark') && p.name && g.parts.length && nearestTrail([{ trails: g.parts }], p.lat, p.lon).distM < 80).map(p => plainWords(p.name)))].slice(0, 6);
+  out.innerHTML = `<h3>${spell(min)} 지남${say ? ` · ${say}` : ''}</h3>
+    ${g.phase === 'back' ? '<p><i class="picked">분홍색</i>은 그 길 전체입니다. 다쳐서 멈췄거나 쉬고 있을 수 있고, 길을 잃어 벗어났을 수도 있습니다.</p>' : g.parts.length ? `<p><i class="picked">분홍색</i> 길 어딘가로 봅니다. 느린 걸음부터 빠른 걸음까지 넣은 범위입니다.</p>` : `<p>${g.past ? '이 시간이면 이미 산을 벗어났을 수 있습니다. 길을 잃었거나 쉬고 있을 수도 있습니다.' : '아직 등산로에 들어서기 전일 수 있습니다.'}</p>`}
+    ${leg ? `<p>보통 걸음이면 <strong>${esc(leg.join(' ~ '))}</strong> 사이</p>` : ''}
+    ${goal ? `<p>${esc(plainWords(goal.name))}까지 보통 ${spell(g.goalMin)}${exit ? '' : `, 갔다 오면 ${spell(g.homeMin)}`}</p>` : g.parts.length && !exit ? '<p>가려던 목적지를 고르면 범위가 좁아집니다.</p>' : ''}
+    ${exit ? `<p>내려올 곳까지 보통 ${spell(g.outMin)}${est.course ? ` (${g.km.toFixed(1)}km)` : ''}</p>` : ''}
+    ${est.course && g.outMin > 600 ? '<p>대피소에서 잤다면 아래에서 오늘 아침 출발한 곳과 시각으로 바꾸세요.</p>' : ''}
+    ${seen.length ? `<p>통화하며 물어볼 곳: <strong>${esc(seen.join(', '))}</strong></p>` : ''}
+    <p class="small">보통 걸음으로 어림한 참고용입니다. 실제 위치는 위치요청이나 표지판 번호로 확인하세요.</p>`;
+  if (!g.parts.length) return;
+  map?.pickTrails(g.parts);
+  if (fit) map?.fit([[est.start.lat, est.start.lon], ...(exit ? [[exit.lat, exit.lon]] : []), ...g.parts.flatMap(t => t.coords.map(([x, y]) => [y, x]))], panelPad());
+}
+
 // 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
 function openLink() {
   const p = parseLink(location.hash);
   if (!p) return false;
+  stopEst();
   const name = p.name || '받은 위치';
   map.clearPins(); map.pin(p.lat, p.lon, name);
   showResults('');
@@ -229,8 +344,8 @@ function openLink() {
   return true;
 }
 
-async function nearbyTiles(lat, lon) {
-  const keys = keysAround(lat, lon).filter(k => tileSet.has(k));
+async function nearbyTiles(lat, lon, wide = 1) {
+  const keys = keysAround(lat, lon, wide).filter(k => tileSet.has(k));
   const have = Object.fromEntries(keys.filter(k => loaded[k]).map(k => [k, loaded[k]]));
   const need = keys.filter(k => !loaded[k]);
   if (!need.length) return have;
@@ -247,7 +362,7 @@ async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   const body = trail => `<h2>${esc(title)}</h2>${note}<dl><dt>가까운 등산로</dt><dd>${trail}</dd></dl>${nearBox}
     <dl>${nppnRow(lat, lon)}${coordRows(lat, lon)}</dl>${shareRow(lat, lon, title)}`;
   showCard(body('불러오는 중…'));
-  const around = await nearbyTiles(lat, lon), near = nearestTrail(around, lat, lon);
+  const around = await nearbyTiles(lat, lon), near = nearestTrail(Object.values(around).map(x => ({ trails: x.trails.filter(t => !t.farm) })), lat, lon);
   if (seq !== cardSeq) return;
   const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${near.distM < 15 ? '길 바로 옆' : `${away(lat, lon, near.lat, near.lon).text}에 길`}) <span data-skip><i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}</span>`
     : '근처 자료 없음';
@@ -257,6 +372,7 @@ async function pointCard(lat, lon, title = '선택한 지점', note = '') {
 }
 
 function trailCard(t) {
+  if (est) return;          // 위치추정 중에는 길을 눌러도 추정 카드를 그대로 둔다
   cardSeq++;
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
@@ -299,6 +415,7 @@ function unknownCard(e) {
 }
 
 function placeCard(p) {
+  if (est) { estPlace(p.lat, p.lon, /시종점|시점|종점/.test(p.name ?? '') ? '' : plainWords(p.name ?? '')); return; }
   cardSeq++;
   if (p.kind === 'sign') return signCard(p);
   const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
@@ -337,7 +454,7 @@ async function refresh() {
   loaded = r.data; offlineTiles = r.offline; missingTiles = r.missing.length > 0; band();
   const trails = [], points = [], seen = new Set();
   for (const t of Object.values(loaded)) {
-    for (const tr of t.trails) if (!seen.has(tr.id) && (tr.src !== 'osm' || lvl <= OSM_MAX_LEVEL)) { seen.add(tr.id); trails.push(tr); }
+    for (const tr of t.trails) if (!tr.farm && !seen.has(tr.id) && (tr.src !== 'osm' || lvl <= OSM_MAX_LEVEL)) { seen.add(tr.id); trails.push(tr); }
     for (const p of t.points) if (p.kind !== 'spot' || lvl <= 4) points.push(p);
   }
   drawn = { trails, points };
@@ -369,11 +486,12 @@ function legend() {
 
 async function runSearch(text) {
   if (!index.length) { showResults('<div class="r-head">검색 자료를 불러오는 중…</div>'); await indexReady; }
-  if (map) map.clearPins();
+  if (map && !est) map.clearPins();
   const scope = map && map.level() <= 9 ? { ...map.center(), radiusKm: 20 } : undefined;
   const r = search(index, text, scope), wide = !!r.wide;
   if (r.type === 'coord' || r.type === 'nppn') {
     if (!r.point) { showResults('<div class="r-head">번호를 해석하지 못했습니다</div>'); return; }
+    if (est) { showResults(''); estCard(); go(r.point.lat, r.point.lon, 5); return; }
     const wrong = r.results ?? [];
     const note = wrong.length ? `<span class="tag warn">이 번호는 표지판 ${esc(wrong.map(x => x.entry[0]).join(', '))}에 잘못 적힌 번호입니다.
       실제 표지판 위치는 목록에서 고르세요.</span>` : '';
@@ -411,6 +529,7 @@ function bindResults(results) {
   $('results').querySelectorAll('button[data-i]').forEach(btn => btn.addEventListener('click', async () => {
     const e = results[Number(btn.dataset.i)].entry;
     $('panel').scrollTop = 0;   // 카드는 목록 위에 있다
+    if (est && !e[6]?.unknown) { showResults(''); estCard(); go(e[2], e[3], 5); return; }
     if (e[6]?.unknown) { map?.clearPins(); return unknownCard(e); }
     if (map) { map.clearPins(); map.pin(e[2], e[3], e[0]); }
     if (e[1] === 'course') courseCard(e);
@@ -434,6 +553,7 @@ function buttons() {
   $('btn-gps').addEventListener('click', e => {
     const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
+    if (on) stopEst();
     if (!on) { stopGps?.(); stopGps = null; map?.clearMe(); return; }
     let at = null;
     stopGps = follow(navigator.geolocation, {
@@ -455,7 +575,8 @@ function buttons() {
       },
     });
   });
-  $('btn-ask').addEventListener('click', askCard);
+  $('btn-ask').addEventListener('click', () => { stopEst(); askCard(); });
+  $('btn-est').addEventListener('click', () => { if (est) { stopEst(); map?.clearPins(); showCard(''); } else startEst(); });
   $('btn-vw').addEventListener('click', e => {
     if (!VWORLD_PROXY) { showCard('<h2>브이월드 층</h2><p>브이월드 중계 서버 주소가 아직 없습니다 (web/js/config.js).</p>'); return; }
     const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
@@ -463,7 +584,7 @@ function buttons() {
   });
   $('search').addEventListener('submit', e => { e.preventDefault(); runSearch($('q').value); });
   $('card').addEventListener('click', e => {
-    if (e.target.closest('.close')) showCard('');
+    if (e.target.closest('.close')) { if (est) { stopEst(); map?.clearPins(); } showCard(''); }
     const send = e.target.closest('.share, .share-link');
     if (send) sharePlace($('card').querySelector('.share-msg'), send.matches('.share-link'));
   });
@@ -473,6 +594,7 @@ function buttons() {
 
 function markPlace(cx, cy) {
   const r = $('map').getBoundingClientRect(), x = cx - r.left, y = cy - r.top, at = map.at(x, y);
+  if (est) { navigator.vibrate?.(30); estPlace(at.lat, at.lon); return; }
   map.clearPins(); map.pin(at.lat, at.lon, '찍은 위치');
   showResults('');
   pointCard(at.lat, at.lon, '찍은 위치');

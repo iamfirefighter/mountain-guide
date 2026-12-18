@@ -59,8 +59,8 @@ export function nearestTrail(data, lat, lon) {
 }
 
 // 점이 든 조각과 그 둘레 8개. 가장 가까운 등산로는 이 안에서만 찾는다(다른 지역 자료를 쓰지 않도록).
-export function keysAround(lat, lon) {
+export function keysAround(lat, lon, r = 1) {
   const i = Math.floor(lat / TILE_DEG + 1e-9), j = Math.floor(lon / TILE_DEG + 1e-9), out = [];
-  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) out.push(`${i + di}_${j + dj}`);
+  for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) out.push(`${i + di}_${j + dj}`);
   return out;
 }

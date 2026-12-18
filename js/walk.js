@@ -22,7 +22,7 @@ export function network(trails) {
     let prev = -1;
     t.coords.forEach(([lon, lat], i) => {
       const n = node((lon - net.lon0) * net.k, (lat - net.lat0) * 111320);
-      if (prev >= 0 && n !== prev) segs.push({ a: prev, b: n, ti, id: t.id, rise: h ? h[i] - h[i - 1] : 0, guess: !h, off: !!t.off, cut: [] });
+      if (prev >= 0 && n !== prev) segs.push({ a: prev, b: n, ti, id: t.id, rise: h ? h[i] - h[i - 1] : 0, guess: !h, off: !!t.off, farm: !!t.farm, cut: [] });
       if (i === 0 || i === t.coords.length - 1) ends.push([n, ti]);
       prev = n;
     });
@@ -47,14 +47,14 @@ export function network(trails) {
     const h = hit(net, s, t);
     if (h) links.push([cutAt(net, s, h[0], node), cutAt(net, t, h[1], node), 0]);
   }
-  const join = (a, b, m, rise, guess, id, off) => {
+  const join = (a, b, m, rise, guess, id, off, farm) => {
     if (a === b) return;
-    adj[a].push(edge({ to: b, m, rise, guess, id, off }));
-    adj[b].push(edge({ to: a, m, rise: -rise, guess, id, off }));
+    adj[a].push(edge({ to: b, m, rise, guess, id, off, farm }));
+    adj[b].push(edge({ to: a, m, rise: -rise, guess, id, off, farm }));
   };
   for (const s of segs) {
     const pts = [[0, s.a], ...s.cut.sort((a, b) => a[0] - b[0]), [1, s.b]];
-    for (let i = 1; i < pts.length; i++) join(pts[i - 1][1], pts[i][1], dist(net, pts[i - 1][1], pts[i][1]), s.rise * (pts[i][0] - pts[i - 1][0]), s.guess, s.id, s.off);
+    for (let i = 1; i < pts.length; i++) join(pts[i - 1][1], pts[i][1], dist(net, pts[i - 1][1], pts[i][1]), s.rise * (pts[i][0] - pts[i - 1][0]), s.guess, s.id, s.off, s.farm);
   }
   for (const [a, b, d] of links) join(a, b, d, 0, false, null, false);
   return net;
@@ -95,10 +95,10 @@ function hit(net, s, t) {
   return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? [u, v] : null;
 }
 // 한 점에서 걸어 들어갈 수 있는 길의 자리들
-function entries(net, p, max, sign) {
+export function entries(net, p, max, sign) {
   const x = (p.lon - net.lon0) * net.k, y = (p.lat - net.lat0) * 111320, best = new Map();
-  for (const s of net.segs) {
-    const f = foot(net, s, x, y);
+  for (const i of around(net, x, y, max)) {
+    const s = net.segs[i], f = foot(net, s, x, y);
     if (f.d <= max && !(best.get(s.ti)?.d <= f.d)) best.set(s.ti, { d: f.d, s, u: f.s1 });
   }
   // 가까운 길을 두고 먼 길로 산을 가로질러 건너뛰지 않게, 가장 가까운 길과 비슷한 거리의 길만 쓴다.
@@ -109,11 +109,8 @@ function entries(net, p, max, sign) {
   })) };
 }
 
-// from(주차장·내 위치)에서 to(상대)까지. 이어지지 않으면 갈 수 있는 데까지와 남은 직선거리를 준다.
-export function walk(net, from, to) {
-  if (!net.segs.length) return null;
-  const A = entries(net, from, START_MAX, 1), B = entries(net, to, END_MAX, -1);
-  if (!A.list.length) return null;
+// 들어간 자리들에서 온 길로 퍼져 나간다. by: 'cost'(길 고르기용 벌점 포함) 또는 'min'(걷는 시간)
+export function flood(net, list, by) {
   const N = net.xs.length, cost = new Float64Array(N).fill(Infinity), back = new Array(N), heap = [];
   const push = (c, n) => { let i = heap.length; heap.push([c, n]); while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
   const pop = () => {
@@ -121,15 +118,24 @@ export function walk(net, from, to) {
     if (heap.length) { heap[0] = last; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } }
     return top;
   };
-  for (const e of A.list) {
-    const c = e.away / 1000 * OFF_PACE * AVOID + e.cost;
+  for (const e of list) {
+    const c = e.away / 1000 * OFF_PACE * (by === 'cost' ? AVOID : 1) + e[by];
     if (c < cost[e.n]) { cost[e.n] = c; back[e.n] = { from: -1, e }; push(c, e.n); }
   }
   while (heap.length) {
     const [c, n] = pop();
     if (c > cost[n]) continue;
-    for (const e of net.adj[n]) if (c + e.cost < cost[e.to]) { cost[e.to] = c + e.cost; back[e.to] = { from: n, e }; push(cost[e.to], e.to); }
+    for (const e of net.adj[n]) if (c + e[by] < cost[e.to]) { cost[e.to] = c + e[by]; back[e.to] = { from: n, e }; push(cost[e.to], e.to); }
   }
+  return { cost, back };
+}
+
+// from(주차장·내 위치)에서 to(상대)까지. 이어지지 않으면 갈 수 있는 데까지와 남은 직선거리를 준다.
+export function walk(net, from, to) {
+  if (!net.segs.length) return null;
+  const A = entries(net, from, START_MAX, 1), B = entries(net, to, END_MAX, -1);
+  if (!A.list.length) return null;
+  const N = net.xs.length, { cost, back } = flood(net, A.list, 'cost');
   let end = -1, tail = null, least = Infinity;
   for (const e of B.list) {
     const c = cost[e.n] + e.cost + e.away / 1000 * OFF_PACE * AVOID;

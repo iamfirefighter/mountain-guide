@@ -1,5 +1,5 @@
 // 길게 누르기(PC는 오른쪽 클릭도). 끌기·두 손가락은 빼고, 손을 뗄 때 '살짝 누름'으로 또 세지 않게 알려 준다.
-const HOLD_MS = 550, MOVE_PX = 10, AFTER_MS = 500;
+const HOLD_MS = 1000, MOVE_PX = 10, AFTER_MS = 500;
 
 export function onHold(el, cb, { set = setTimeout, clear = clearTimeout, now = Date.now } = {}) {
   const down = new Set();
