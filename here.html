@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>내 위치 보내기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px 18px;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:#14213a;font-size:18px;line-height:1.5;max-width:520px;margin:0 auto}
+h1{font-size:24px;margin:0 0 8px}
+#status{margin:0 0 14px}
+#nppn{font-size:34px;font-weight:800;margin:0;letter-spacing:.5px}
+#where{padding:14px;background:#f2f5f9;border-radius:12px;margin-bottom:16px}
+#where p{margin:0}
+#acc.bad{color:#bb2d22;font-weight:700}
+button{width:100%;min-height:72px;border:0;border-radius:14px;background:#1f62c9;color:#fff;font-size:24px;font-weight:800;font-family:inherit}
+button:disabled{background:#6a7489}
+#again{min-height:52px;margin-top:10px;background:#fff;color:#1f62c9;border:1px solid #d9dfe8;font-size:18px}
+#done{font-weight:700;color:#22874f}
+small{color:#3d4a63;font-size:15px}
+[hidden]{display:none!important}
+</style>
+<script type="importmap">
+{"imports": {
+  "./js/app.js": "./js/app.js?v=13",
+  "./js/ask.js": "./js/ask.js?v=13",
+  "./js/config.js": "./js/config.js?v=13",
+  "./js/coord.js": "./js/coord.js?v=13",
+  "./js/gps.js": "./js/gps.js?v=13",
+  "./js/here.js": "./js/here.js?v=13",
+  "./js/hold.js": "./js/hold.js?v=13",
+  "./js/korean.js": "./js/korean.js?v=13",
+  "./js/layers.js": "./js/layers.js?v=13",
+  "./js/map.js": "./js/map.js?v=13",
+  "./js/nppn.js": "./js/nppn.js?v=13",
+  "./js/rescue.js": "./js/rescue.js?v=13",
+  "./js/route.js": "./js/route.js?v=13",
+  "./js/search.js": "./js/search.js?v=13",
+  "./js/share.js": "./js/share.js?v=13",
+  "./js/simple-map.js": "./js/simple-map.js?v=13",
+  "./js/tiles.js": "./js/tiles.js?v=13"
+}}
+</script>
+</head>
+<body>
+<h1>내 위치 보내기</h1>
+<p id="status" role="status">위치를 찾는 중입니다. 위치를 물으면 '허용'을 눌러 주세요.</p>
+<div id="where" hidden>
+  <p>국가지점번호</p><p id="nppn"></p><p id="dd"></p><p id="acc"></p>
+</div>
+<button id="send" type="button">내 위치 보내기</button>
+<button id="again" type="button" hidden>위치 다시 찾기</button>
+<p id="done" role="status"></p>
+<p><small>버튼을 눌러야만 위치가 전해집니다. 문자가 안 가면 119에 전화해서 위 번호를 불러 주세요.</small></p>
+<script type="module" src="js/here.js?v=13"></script>
+</body>
+</html>

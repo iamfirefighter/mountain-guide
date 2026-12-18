@@ -22,3 +22,7 @@ export function label(name, mtn) {
   const m = (mtn || '').split('_')[0], plain = /^(헬기장|시종점|주차장)?$/.test(name || '');
   return plain ? m || '이름 없음' : m ? `${name} · ${m}` : name;
 }
+
+// 산림청 말(시종점·시점·종점)을 쉬운 말로. '버스종점', '훼손지시점'처럼 다른 뜻은 그대로 둔다.
+export const plainWords = s => (s ?? '').replace(/시종점/g, '출발·도착점')
+  .replace(/(^|[^가-힣·])(구간|노선)?(시발점|시점|종점)(?=$|[^가-힣]|에서)/g, (_, pre, part, w) => `${pre}${part ? part + ' ' : ''}${w === '종점' ? '도착점' : '출발점'}`);

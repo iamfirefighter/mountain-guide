@@ -9,9 +9,10 @@ import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message, cardText } from './share.js';
+import { askLink, askText, cleanPhone } from './ask.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
-import { away, nearest, doubt, label } from './rescue.js';
+import { away, nearest, doubt, label, plainWords } from './rescue.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -82,17 +83,39 @@ function readCard() {
     rows: [...card.querySelectorAll('dt')].map(dt => [say(dt), say(dt.nextElementSibling)]).filter(r => r[0] !== '출처'),
   };
 }
-async function sharePlace(row, link) {
-  const { lat, lon, name } = shareAt;
-  const text = link ? message(name, spaced(encode(lat, lon)), makeLink(location.href, lat, lon, name)) : cardText(readCard());
-  const say = t => { row.textContent = t; };
-  const pre = $('card').querySelector('.preview');
-  pre.textContent = text; pre.hidden = false;
+async function sendText(text, say) {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   try { await navigator.clipboard.writeText(text); say('복사했습니다. 문자나 카톡에 붙여 넣으세요.'); }
   catch { say(''); prompt('아래 내용을 복사해서 보내세요', text.replace(/\n/g, ' ')); }
+}
+async function sharePlace(row, link) {
+  const { lat, lon, name } = shareAt;
+  const text = link ? message(name, spaced(encode(lat, lon)), makeLink(location.href, lat, lon, name)) : cardText(readCard());
+  const pre = $('card').querySelector('.preview');
+  pre.textContent = text; pre.hidden = false;
+  await sendText(text, t => { row.textContent = t; });
+}
+
+// 구조대상자에게 위치를 묻는 문자. 답장 받을 번호는 이 기기에만 기억한다.
+function askCard() {
+  cardSeq++;
+  showCard(`<h2>구조대상자에게 위치 요청</h2>
+    <label class="ask-phone">답장 받을 내 번호 <small>(안 적어도 됩니다)</small>
+      <input id="ask-phone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="${esc(saved('sanak-ask-phone') ?? '')}"></label>
+    <span class="tag warn" id="ask-bad" hidden>번호를 다시 확인하세요</span>
+    <p class="ask-head">보낼 내용</p><pre class="preview" id="ask-text"></pre>
+    <button class="ask-send" type="button">요청 문자 보내기</button><span class="share-msg" role="status"></span>`);
+  const input = $('ask-phone'), phone = () => cleanPhone(input.value);
+  const text = () => askText(askLink(location.href, phone()));
+  const show = () => { $('ask-text').textContent = text(); $('ask-bad').hidden = !input.value.trim() || !!phone(); };
+  input.addEventListener('input', show); show();
+  $('card').querySelector('.ask-send').addEventListener('click', () => {
+    if (!$('ask-bad').hidden) { input.focus(); return; }
+    keep('sanak-ask-phone', input.value.trim());
+    sendText(text(), t => { $('card').querySelector('.share-msg').textContent = t; });
+  });
 }
 
 // 카드 아래 '가까운 헬기장·입구·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
@@ -110,7 +133,7 @@ async function fillNear(lat, lon) {
     const list = [...pads, ...gate, ...park];
     el.classList.remove('wait');
     el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<button type="button" data-n="${i}">
-      <b>${r.kind}</b><span>${esc(label(r.row[0], r.mtn))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
+      <b>${r.kind}</b><span>${esc(plainWords(label(r.row[0], r.mtn)))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
       ${pads.length ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
       <p>헬기장은 대부분 2016년 자료입니다. 지금 내릴 수 있는지는 항공대에 확인하세요.</p>`;
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -194,7 +217,7 @@ function signCard(p) {
   const src = p.nppn_src && p.nppn_src.replace(/\s/g, '') !== p.nppn ? `<dt>표지판에 적힌 번호</dt><dd>${esc(p.nppn_src)}${
     p.num_mismatch ? ` (그 번호 자리는 여기서 ${p.nppn_dist_m}m)` : ''}</dd>` : '';
   showCard(`<h2>${esc(p.no || '번호 없음')}</h2>${tags.join('')}<dl>
-    <dt>위치명</dt><dd>${esc(p.name)}</dd>
+    <dt>위치명</dt><dd>${esc(plainWords(p.name))}</dd>
     ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${src}${coordRows(p.lat, p.lon)}
     ${p.orig_lat ? `<dt data-skip>원래 좌표</dt><dd data-skip>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}</dl>
@@ -216,10 +239,10 @@ function placeCard(p) {
   cardSeq++;
   if (p.kind === 'sign') return signCard(p);
   const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
-  showCard(`<h2>${esc(p.name || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
+  showCard(`<h2>${esc(plainWords(p.name) || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, plainWords(p.name) || KIND[p.kind] || '지점')}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -227,16 +250,18 @@ async function courseCard(entry) {
   cardSeq++;
   const x = entry[6] ?? {};
   showCard(`<h2>${esc(x.course ?? entry[0])}</h2><dl>
-    <dt>노선</dt><dd>${esc(x.route)}</dd><dt>시점</dt><dd>${esc(x.start_addr)}</dd>
+    <dt>노선</dt><dd>${esc(x.route)}</dd><dt>출발점</dt><dd>${esc(x.start_addr)}</dd>
     <dt>출처</dt><dd>${srcLine('geumsan')}</dd></dl>`);
   if (map && x.start_addr) {
     const at = await map.geocode(x.start_addr);
-    if (at) map.pin(at.lat, at.lon, '◆ 시점 (주소 기준 위치)');
+    if (at) map.pin(at.lat, at.lon, '◆ 출발점 (주소 기준 위치)');
   }
 }
 
+let drawSeq = 0;
 async function refresh() {
   if (!map) return;
+  const seq = ++drawSeq;      // 늦게 도착한 앞 자리의 자료가 지금 화면을 덮어쓰지 않게 한다
   const lvl = map.level();
   keep('sanak-view', JSON.stringify({ ...map.center(), level: lvl }));
   $('hint').hidden = lvl <= TILE_MAX_LEVEL;
@@ -245,6 +270,7 @@ async function refresh() {
   const keys = (keysForBounds(b.south, b.west, b.north, b.east) ?? []).filter(k => tileSet.has(k));
   const cache = 'caches' in globalThis ? await caches.open('sanak-data') : null;
   const r = await load(keys, { cache });
+  if (seq !== drawSeq) return;
   loaded = r.data; offlineTiles = r.offline; missingTiles = r.missing.length > 0; band();
   const trails = [], points = [], seen = new Set();
   for (const t of Object.values(loaded)) {
@@ -313,7 +339,7 @@ function listHtml(results, head) {
   return `<div class="r-head">${esc(head)}</div><ul>${results.map((x, i) => {
     const e = x.entry, extra = e[6] ?? {};
     const label = e[1] === 'course' && extra.course && extra.course !== e[0] ? `${e[0]} — ${extra.course}` : e[0];
-    return `<li><button data-i="${i}"><span class="r-name">${esc(label)}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${extra.unknown ? '정확한 위치 모름' : esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
+    return `<li><button data-i="${i}"><span class="r-name">${esc(plainWords(label))}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${extra.unknown ? '정확한 위치 모름' : esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
   }).join('')}</ul>`;
 }
 
@@ -366,6 +392,7 @@ function buttons() {
       },
     });
   });
+  $('btn-ask').addEventListener('click', askCard);
   $('btn-vw').addEventListener('click', e => {
     if (!VWORLD_PROXY) { showCard('<h2>브이월드 층</h2><p>브이월드 중계 서버 주소가 아직 없습니다 (web/js/config.js).</p>'); return; }
     const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
