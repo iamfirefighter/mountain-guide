@@ -1,6 +1,6 @@
 // 간이 지도: 신호가 없거나 카카오 지도가 안 될 때, 저장된 등산로와 지점만 직접 그린다(배경 그림 없음).
 // map.js의 createMap과 같은 모양의 함수를 돌려준다. 축척 단계(level)도 카카오와 같다.
-import { trailColor } from './layers.js';
+import { trailColor, PICKED } from './layers.js';
 
 const M = 111320, MIN = 1, MAX = 13;
 const kx = lat => M * Math.cos(lat * Math.PI / 180);
@@ -70,7 +70,7 @@ export function createSimpleMap(el, { center, level }) {
   el.appendChild(cv);
   const g = cv.getContext('2d');
   let v = { lat: center.lat, lon: center.lon, level, w: 1, h: 1 };
-  let trails = [], points = [], rects = [], pins = [], me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
+  let trails = [], points = [], rects = [], pins = [], picked = [], me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
   let frame = 0, idle = 0, dpr = 0;
 
   const draw = () => { if (!frame) frame = requestAnimationFrame(paint); };
@@ -117,12 +117,14 @@ export function createSimpleMap(el, { center, level }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#eef2ea'; g.fillRect(0, 0, v.w, v.h);
     g.lineJoin = g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const t of trails) {
-      const st = trailStyle(t);
+    const line = (t, st) => {
       g.beginPath();
       t.coords.forEach(([lon, lat], i) => { const [x, y] = toScreen(v, lat, lon); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
       g.strokeStyle = st.color; g.lineWidth = st.width; g.setLineDash(st.dash); g.stroke();
-    }
+    };
+    for (const t of trails) line(t, trailStyle(t));
+    for (const t of picked) line(t, { color: '#fff', width: 11, dash: [] });
+    for (const t of picked) line(t, { color: PICKED, width: 6, dash: [] });
     g.setLineDash([]);
     for (const r of rects) {
       const [x0, y0] = toScreen(v, r.north, r.west), [x1, y1] = toScreen(v, r.south, r.east);
@@ -205,6 +207,8 @@ export function createSimpleMap(el, { center, level }) {
     onClick(cb) { onMap = cb; },
     panTo(lat, lon, lvl) { v = { ...v, lat, lon, level: clampLevel(lvl ?? v.level) }; moved(); },
     setTrails(list, cb) { trails = list; onTrail = cb; draw(); },
+    pickTrails(list) { picked = list; draw(); },
+    at: (x, y) => toLatLon(v, x, y),
     setPoints(list, cb) { points = list; onPoint = cb; draw(); },
     showRects(list, pad = {}) {
       rects = list;

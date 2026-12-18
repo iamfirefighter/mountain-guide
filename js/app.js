@@ -9,6 +9,8 @@ import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message } from './share.js';
+import { sameRoute, tapped } from './route.js';
+import { onHold } from './hold.js';
 import { away, nearest, doubt, label } from './rescue.js';
 
 const $ = id => document.getElementById(id);
@@ -21,7 +23,7 @@ const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geums
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
-let helis = [], helisReady = null, lastPark = null;
+let hold = null, helis = [], helisReady = null, lastPark = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -49,7 +51,7 @@ function panelPad() {
 }
 
 function panel() { $('panel').classList.toggle('empty', !$('results').innerHTML && !$('card').innerHTML); }
-function showCard(html) { $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
+function showCard(html) { map?.pickTrails([]); $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
 function showResults(html) { $('results').innerHTML = html; panel(); }
 
 const spaced = n => n && `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}`;
@@ -77,7 +79,8 @@ async function sharePlace(row) {
 }
 
 // 카드 아래 '가까운 헬기장·입구·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
-const nearBox = '<div class="near" id="near"></div>';
+const nearBox = '<div class="near wait" id="near">가까운 헬기장·입구·주차장을 찾는 중…</div>';
+const more = (lat, lon, rows = '') => `<details class="more"><summary>좌표 더 보기</summary><dl>${coordRows(lat, lon)}${rows}</dl></details>`;
 async function fillNear(lat, lon) {
   const seq = cardSeq;
   await helisReady;
@@ -85,12 +88,13 @@ async function fillNear(lat, lon) {
   const gates = Object.values(await nearbyTiles(lat, lon)).flatMap(t => t.points).filter(p => p.kind === 'entrance')
     .map(p => [p.name, p.lat, p.lon, p.mtn]);
   const gate = nearest(gates, lat, lon, 1, 30).map(r => ({ ...r, kind: '입구', mtn: r.row[3] }));
-  const draw = park => {
+  const draw = (park, parkNote) => {
     const el = $('near');
     if (seq !== cardSeq || !el) return;
     const list = [...pads, ...gate, ...park];
+    el.classList.remove('wait');
     el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<button type="button" data-n="${i}">
-      <b>${r.kind}</b><span>${esc(label(r.row[0], r.mtn))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}
+      <b>${r.kind}</b><span>${esc(label(r.row[0], r.mtn))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
       ${pads.length ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
       <p>헬기장은 대부분 2016년 자료입니다. 지금 내릴 수 있는지는 항공대에 확인하세요.</p>`;
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -100,7 +104,7 @@ async function fillNear(lat, lon) {
       map.fit([[lat, lon], [r.row[1], r.row[2]]], panelPad());
     }));
   };
-  draw([]);
+  draw([], '찾는 중…');
   // 걸어가며 자꾸 새로 그릴 때 카카오에 매번 묻지 않도록 300m 안에서는 앞의 답을 쓴다.
   if (!lastPark || away(lat, lon, lastPark.lat, lastPark.lon).m > 300) {
     const row = navigator.onLine && map ? await map.parking(lat, lon) : null;
@@ -108,6 +112,7 @@ async function fillNear(lat, lon) {
   }
   const p = lastPark?.row;
   if (p) draw([{ row: p, kind: '주차장', ...away(lat, lon, p[1], p[2]) }]);
+  else draw([], navigator.onLine && !map?.simple ? '10km 안에서 못 찾음' : '인터넷이 있어야 찾습니다');
 }
 
 // 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
@@ -130,21 +135,26 @@ async function nearbyTiles(lat, lon) {
   return { ...have, ...(await load(need, { cache })).data };
 }
 
+// 고른 길을 분홍색으로 칠한다.
+const paint = (t, tiles) => map?.pickTrails(sameRoute(t, Object.values(tiles).flatMap(x => x.trails)));
+
 // 가장 가까운 등산로는 그 지점 둘레 조각에서만 찾는다(보던 지역의 자료를 쓰지 않는다).
 async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   const seq = ++cardSeq;
-  const body = trail => `<h2>${esc(title)}</h2>${note}<dl>${nppnRow(lat, lon)}${coordRows(lat, lon)}
-    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>${shareRow(lat, lon, title)}${nearBox}`;
+  const body = trail => `<h2>${esc(title)}</h2>${note}<dl><dt>가까운 등산로</dt><dd>${trail}</dd></dl>${nearBox}
+    <dl>${nppnRow(lat, lon)}</dl>${shareRow(lat, lon, title)}${more(lat, lon)}`;
   showCard(body('불러오는 중…'));
-  const near = nearestTrail(await nearbyTiles(lat, lon), lat, lon);
+  const around = await nearbyTiles(lat, lon), near = nearestTrail(around, lat, lon);
   if (seq !== cardSeq) return;
-  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${Math.round(near.distM)}m) · ${srcLine(near.trail.src, 'trail')}`
+  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${Math.round(near.distM)}m) <i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}`
     : '근처 자료 없음';
   showCard(body(text));
+  if (near) paint(near.trail, around);
   fillNear(lat, lon);
 }
 
 function trailCard(t) {
+  cardSeq++;
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
   if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
@@ -155,6 +165,7 @@ function trailCard(t) {
     ${time ? `<dt>시간</dt><dd>${time}</dd>` : ''}
     ${hazard(t) ? `<dt>위험(과거 조사)</dt><dd>${esc(hazard(t))}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(t.src, 'trail')}</dd></dl>`);
+  paint(t, loaded);
 }
 
 function signCard(p) {
@@ -168,9 +179,8 @@ function signCard(p) {
   showCard(`<h2>${esc(p.no || '번호 없음')}</h2>${tags.join('')}<dl>
     <dt>위치명</dt><dd>${esc(p.name)}</dd>
     ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
-    ${nppnRow(p.lat, p.lon)}${src}${coordRows(p.lat, p.lon)}
-    ${p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}${nearBox}`);
+    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${src}</dl>
+    ${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}${more(p.lat, p.lon, p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : '')}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -191,8 +201,7 @@ function placeCard(p) {
   showCard(`<h2>${esc(p.name || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
-    ${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}${nearBox}`);
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}${more(p.lat, p.lon)}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -230,8 +239,9 @@ async function refresh() {
 
 // 범례에서 켠 것만 그린다.
 function redraw() {
-  map.setTrails(filter(drawn.trails, shown), trailCard);
-  map.setPoints(filter(drawn.points, shown), placeCard);
+  const tap = f => x => { if (!hold?.justHeld()) f(x); };
+  map.setTrails(filter(drawn.trails, shown), tap(trailCard));
+  map.setPoints(filter(drawn.points, shown), tap(placeCard));
 }
 
 function legend() {
@@ -348,6 +358,28 @@ function buttons() {
   addEventListener('online', band); addEventListener('offline', band);
 }
 
+function markPlace(cx, cy) {
+  const r = $('map').getBoundingClientRect(), x = cx - r.left, y = cy - r.top, at = map.at(x, y);
+  map.clearPins(); map.pin(at.lat, at.lon, '찍은 위치');
+  showResults('');
+  pointCard(at.lat, at.lon, '찍은 위치');
+  navigator.vibrate?.(30);
+  $('hold-hint').hidden = true; keep('sanak-hold-hint', '1');
+  // 찍은 자리가 카드에 가려지면 보이는 곳으로 옮긴다.
+  const pad = panelPad(), left = pad.left ?? 0, bottom = pad.bottom ?? 0;
+  if (y > r.height - bottom - 50 || x < left + 50) {
+    const c = map.at(r.width / 2 + (x < left + 50 ? x - (left + r.width) / 2 : 0), r.height / 2 + (bottom ? y - (r.height - bottom) / 2 : 0));
+    map.panTo(c.lat, c.lon);
+  }
+}
+
+// 길게 누르기는 모르는 사람이 많아, 한 번 써 볼 때까지 열 때마다 잠깐 알려 준다.
+function holdHint() {
+  if (saved('sanak-hold-hint')) return;
+  const el = $('hold-hint');
+  el.hidden = false; setTimeout(() => { el.hidden = true; }, 8000);
+}
+
 // 마지막으로 보던 곳에서 다시 연다. 신호가 없을 때 저장된 지역이 바로 보이게 하려는 것.
 function lastView() {
   try {
@@ -376,7 +408,16 @@ async function main() {
     band();
   }
   map.onIdle(refresh);
-  map.onClick((lat, lon) => pointCard(lat, lon));
+  // 빈 곳을 살짝 누르면 카드만 닫고, 길게 누르면 그 자리를 찍는다.
+  map.onClick((lat, lon) => {
+    if (hold.justHeld()) return;
+    const a = map.at(0, 0), b = map.at(0, 100);
+    const t = tapped(filter(drawn.trails, shown), lat, lon, Math.abs(a.lat - b.lat) * 1113.2);
+    if (t) return trailCard(t);
+    cardSeq++; showCard('');
+  });
+  hold = onHold($('map'), markPlace);
+  holdHint();
   openLink();
   refresh();
 }

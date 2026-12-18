@@ -1,6 +1,6 @@
 // 지도 층. 카카오를 아는 유일한 파일이다. 나중에 브이월드 지도로 바꿀 때 이 파일만 같은 모양으로 새로 쓴다.
 // 내보내는 것: createMap(el, opts) → Promise<지도 객체>. 지도 객체의 함수는 아래 반환값에 모두 있다.
-import { trailColor } from './layers.js';
+import { trailColor, PICKED } from './layers.js';
 
 
 function loadSdk(key) {
@@ -23,7 +23,7 @@ export async function createMap(el, { key, center, level }) {
   const K = kakao.maps;
   const map = new K.Map(el, { center: new K.LatLng(center.lat, center.lon), level });
   const geocoder = new K.services.Geocoder();
-  let lines = [], marks = [], rects = [], pins = [], me = null, vw = null;
+  let lines = [], marks = [], rects = [], pins = [], picked = [], me = null, vw = null;
 
   // 브이월드 층은 우리 선과 똑같은 자리에 깔리므로, 켜 두면 우리 선을 흐리게 해서 비교할 수 있게 한다.
   const lineOpacity = official => (vw ? 0.25 : official ? 0.9 : 0.75);
@@ -65,6 +65,13 @@ export async function createMap(el, { key, center, level }) {
         lines.push(line);
       }
     },
+    // 고른 등산로 토막들을 굵게 칠한다. 빈 목록이면 지운다.
+    pickTrails(list) {
+      clear(picked);
+      const paths = list.map(t => t.coords.map(([lon, lat]) => ll(lat, lon)));
+      for (const path of paths) for (const [w, c, z] of [[11, '#fff', 8], [6, PICKED, 9]]) picked.push(new K.Polyline({ map, path, strokeWeight: w, strokeColor: c, strokeOpacity: 0.95, zIndex: z }));
+    },
+    at(x, y) { const c = map.getProjection().coordsFromContainerPoint(new K.Point(x, y)); return { lat: c.getLat(), lon: c.getLng() }; },
     setPoints(points, onClick) {
       clear(marks);
       for (const p of points) {
