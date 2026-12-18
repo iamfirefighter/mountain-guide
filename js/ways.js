@@ -4,12 +4,16 @@ import { away } from './rescue.js';
 
 const MOST = 5, STARTS = 3, OTHER_M = 1000, SURE = 10;   // SURE: 차를 댈 수 있는지 모르는 출발점은 10분 넘게 빨라야 앞에 온다
 
+// 구조대는 보통 걸음(walk.js)보다 1.2배 빠르다고 본다. 위치추정(guess.js)은 구조대상자 걸음이라 보통 걸음 그대로 쓴다.
+const TEAM = 1.2;
+const team = w => w && { ...w, min: w.min / TEAM };
+
 export const isStart = r => !!r.row[3];     // 'start' 등산로 출발점, 'road' 찻길이 끝나는 곳. 둘 다 차를 댈 수 있는지는 모른다
 
 // 끝까지 이어지는 주차장을 걷는 시간 순으로. 하나도 없으면 가장 가까이 가서 끊기는 곳을 준다.
 // starts: 주차장이 아닌 등산로 출발점([이름, 위도, 경도, 'start']). 신호가 없어도 쓸 수 있다.
 export function walkable(net, rows, to, starts = []) {
-  const all = [...rows, ...starts].map(row => ({ row, w: walk(net, { lat: row[1], lon: row[2] }, to) })).filter(r => r.w);
+  const all = [...rows, ...starts].map(row => ({ row, w: team(walk(net, { lat: row[1], lon: row[2] }, to)) })).filter(r => r.w);
   const through = all.filter(r => r.w.reached).sort((a, b) => a.w.min - b.w.min);
   const list = through.length ? through : all.sort((a, b) => a.w.leftM - b.w.leftM);
   const near = list.filter(isStart).slice(0, STARTS);
@@ -69,7 +73,7 @@ const DIRECT_M = 300, OFF_PACE = 25;
 export function roadEnd(net, car, to) {
   if (!car?.end) return null;
   const [lat, lon] = car.end, gap = away(lat, lon, to.lat, to.lon).m;
-  const w = walk(net, { lat, lon }, to), off = gap / 1000 * OFF_PACE;
+  const w = team(walk(net, { lat, lon }, to)), off = gap / 1000 * OFF_PACE / TEAM;
   const row = ['찻길 끝', lat, lon, 'road'];
   if (gap <= DIRECT_M && !(w?.reached && w.min <= off * 3)) return { row, w: { reached: true, direct: true, m: gap, min: off, up: 0, leftM: 0, path: [[lon, lat], [to.lon, to.lat]] } };
   return w?.reached ? { row, w } : null;

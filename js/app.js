@@ -218,7 +218,7 @@ async function fillWays(seq, list, lat, lon) {
     const two = rank(list, cars);
     el.innerHTML = `<h3>가는 길 <small>${cars ? '차 + 도보' : '차에서 내려 걷는 시간'}</small></h3>${two.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}" aria-pressed="false">
       <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? (r.total ? `${r.total}분` : spend(r.w.min)) : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">${r.row[3] === 'road' ? '군부대·차단기로 막힌 길일 수 있음 · 위성으로 보기' : r.row[4] ? '주차장 아님 · 주차위치 위성으로 보기' : '차로 갈 수 있는지 모름 · 위성으로 보기'}</button>` : ''}`).join('')
-      || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 거리와 경사로 계산한 보통 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
+      || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 보통 걸음보다 1.2배 빠른 구조대 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
     el.querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('button[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b));
       showWay(two[Number(b.dataset.n)], lat, lon);
