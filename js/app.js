@@ -295,7 +295,7 @@ function legend() {
     <span>${esc(l.name)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></label>`;
   const btn = $('btn-legend'), box = $('legend');
   const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
-  box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div>${LAYERS.map(row).join('')}
+  box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div><h3>길</h3>${LAYERS.slice(0, 3).map(row).join('')}<h3>지점</h3>${LAYERS.slice(3).map(row).join('')}
     <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>`;
   const apply = () => { keep('sanak-layers', JSON.stringify(shown)); mark(); if (map) redraw(); };
   box.addEventListener('change', e => { shown[e.target.dataset.id] = e.target.checked; apply(); });
