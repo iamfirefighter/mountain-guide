@@ -7,7 +7,7 @@ import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
 import { follow } from './gps.js';
 import { formats } from './coord.js';
-import { LAYERS, restore, filter } from './layers.js';
+import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message } from './share.js';
 
 const $ = id => document.getElementById(id);
@@ -111,13 +111,12 @@ function trailCard(t) {
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
   if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
-  if (t.closed) tags.push('<span class="tag warn">과거 자료에 통제로 표시된 구간 — 현재 통제 여부는 확인 필요</span>');
   const time = [t.up_min && `오르막 ${t.up_min}분`, t.down_min && `내리막 ${t.down_min}분`].filter(Boolean).join(' · ');
   showCard(`<h2>${esc(t.name || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
     ${t.mtn ? `<dt>산</dt><dd>${esc(t.mtn)}</dd>` : ''}
     ${t.len_km ? `<dt>거리</dt><dd>${t.len_km} km</dd>` : ''}
     ${time ? `<dt>시간</dt><dd>${time}</dd>` : ''}
-    ${t.risk ? `<dt>위험·통제</dt><dd>${esc(t.risk)}</dd>` : ''}
+    ${hazard(t) ? `<dt>위험(과거 조사)</dt><dd>${esc(hazard(t))}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(t.src, 'trail')}</dd></dl>`);
 }
 

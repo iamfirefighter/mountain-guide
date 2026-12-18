@@ -1,5 +1,7 @@
 // 지도 층. 카카오를 아는 유일한 파일이다. 나중에 브이월드 지도로 바꿀 때 이 파일만 같은 모양으로 새로 쓴다.
 // 내보내는 것: createMap(el, opts) → Promise<지도 객체>. 지도 객체의 함수는 아래 반환값에 모두 있다.
+import { trailColor } from './layers.js';
+
 
 function loadSdk(key) {
   if (globalThis.kakao?.maps) return Promise.resolve();
@@ -55,7 +57,7 @@ export async function createMap(el, { key, center, level }) {
         const line = new K.Polyline({
           map, path: t.coords.map(([lon, lat]) => ll(lat, lon)),
           strokeWeight: official ? 4 : 3,
-          strokeColor: t.closed ? '#8a8f99' : official ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8',
+          strokeColor: trailColor(t),
           strokeOpacity: lineOpacity(official), strokeStyle: official ? 'solid' : 'shortdash',
         });
         K.event.addListener(line, 'click', e => onClick(t, e.latLng.getLat(), e.latLng.getLng()));

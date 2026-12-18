@@ -1,5 +1,7 @@
 // 간이 지도: 신호가 없거나 카카오 지도가 안 될 때, 저장된 등산로와 지점만 직접 그린다(배경 그림 없음).
 // map.js의 createMap과 같은 모양의 함수를 돌려준다. 축척 단계(level)도 카카오와 같다.
+import { trailColor } from './layers.js';
+
 const M = 111320, MIN = 1, MAX = 13;
 const kx = lat => M * Math.cos(lat * Math.PI / 180);
 const clampLevel = l => Math.max(MIN, Math.min(MAX, l));
@@ -58,7 +60,7 @@ export function pickTrail(v, trails, x, y, tol = 14) {
 }
 
 const trailStyle = t => ({
-  color: t.closed ? '#8a8f99' : t.detail ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8',
+  color: trailColor(t),
   width: t.detail ? 4 : 3, dash: t.detail ? [] : [7, 5],
 });
 
