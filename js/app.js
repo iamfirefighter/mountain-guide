@@ -278,6 +278,7 @@ function estCourse() {
   estLoad();
 }
 function estPins() {
+  if (!map) return;
   map.clearPins();
   if (est.start) map.pin(est.start.lat, est.start.lon, '출발');
   if (est.out) map.pin(est.out.lat, est.out.lon, '내려올 곳');
@@ -311,6 +312,7 @@ function estResult(fit = true) {
   const out = $('est-out');
   if (!est || !out) return;
   map?.pickTrails([]);
+  if (est.start) estPins();
   const min = elapsed(est.time);
   if (!est.start || min === null) { out.innerHTML = ''; return; }
   const goal = est.peaks.find(p => p.name === est.goal) ?? null, exit = est.out, g = guess(est.net, est.start, min, est.course ? { via: est.via, out: exit, f: est.flood } : { goal, out: exit, f: est.flood }), leg = est.course && g ? between(g.passes, min) : null;
@@ -319,7 +321,7 @@ function estResult(fit = true) {
   const say = { up: '올라가는 중', top: '봉우리 근처', down: '내려오는 중', way: '넘어가는 중', late: '거의 다 내려왔을 시간', back: '이미 내려왔을 시간' }[g.phase];
   const seen = [...new Set(est.points.filter(p => (p.kind === 'peak' || p.kind === 'landmark') && p.name && g.parts.length && nearestTrail([{ trails: g.parts }], p.lat, p.lon).distM < 80).map(p => plainWords(p.name)))].slice(0, 6);
   out.innerHTML = `<h3>${spell(min)} 지남${say ? ` · ${say}` : ''}</h3>
-    ${g.phase === 'back' ? '<p><i class="picked">분홍색</i>은 그 길 전체입니다. 다쳐서 멈췄거나 쉬고 있을 수 있고, 길을 잃어 벗어났을 수도 있습니다.</p>' : g.parts.length ? `<p><i class="picked">분홍색</i> 길 어딘가로 봅니다. 느린 걸음부터 빠른 걸음까지 넣은 범위입니다.</p>` : `<p>${g.past ? '이 시간이면 이미 산을 벗어났을 수 있습니다. 길을 잃었거나 쉬고 있을 수도 있습니다.' : '아직 등산로에 들어서기 전일 수 있습니다.'}</p>`}
+    ${g.phase === 'back' ? '<p><i class="picked">분홍색</i>은 그 길 전체입니다. 다쳐서 멈췄거나 쉬고 있을 수 있고, 길을 잃어 벗어났을 수도 있습니다.</p>' : g.parts.length ? `<p><i class="picked">분홍색</i> 길 어딘가로 봅니다. 느린 걸음부터 빠른 걸음까지 넣은 범위입니다.${g.spot ? ' <strong>지금쯤 여기</strong> 표시는 보통 걸음일 때 자리입니다.' : ''}</p>` : `<p>${g.past ? '이 시간이면 이미 산을 벗어났을 수 있습니다. 길을 잃었거나 쉬고 있을 수도 있습니다.' : '아직 등산로에 들어서기 전일 수 있습니다.'}</p>`}
     ${leg ? `<p>보통 걸음이면 <strong>${esc(leg.join(' ~ '))}</strong> 사이</p>` : ''}
     ${goal ? `<p>${esc(plainWords(goal.name))}까지 보통 ${spell(g.goalMin)}${exit ? '' : `, 갔다 오면 ${spell(g.homeMin)}`}</p>` : g.parts.length && !exit ? '<p>가려던 목적지를 고르면 범위가 좁아집니다.</p>' : ''}
     ${exit ? `<p>내려올 곳까지 보통 ${spell(g.outMin)}${est.course ? ` (${g.km.toFixed(1)}km)` : ''}</p>` : ''}
@@ -328,6 +330,7 @@ function estResult(fit = true) {
     <p class="small">보통 걸음으로 어림한 참고용입니다. 실제 위치는 위치요청이나 표지판 번호로 확인하세요.</p>`;
   if (!g.parts.length) return;
   map?.pickTrails(g.parts);
+  if (g.spot) map?.pin(g.spot.lat, g.spot.lon, '지금쯤 여기(추정)', true);
   if (fit) map?.fit([[est.start.lat, est.start.lon], ...(exit ? [[exit.lat, exit.lon]] : []), ...g.parts.flatMap(t => t.coords.map(([x, y]) => [y, x]))], panelPad());
 }
 

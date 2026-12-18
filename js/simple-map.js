@@ -149,8 +149,9 @@ export function createSimpleMap(el, { center, level }) {
       const [x, y] = toScreen(v, p.lat, p.lon);
       g.font = '700 13px sans-serif';
       const w = g.measureText(p.label).width + 16;
-      dot(x, y, 5, '#bb2d22', '#fff');
-      g.fillStyle = '#bb2d22'; g.beginPath(); g.rect(x - w / 2, y - 32, w, 22); g.fill();
+      const c = p.guess ? PICKED : '#bb2d22';   // 추정 자리는 길과 같은 분홍색
+      dot(x, y, 5, c, '#fff');
+      g.fillStyle = c; g.beginPath(); g.rect(x - w / 2, y - 32, w, 22); g.fill();
       g.fillStyle = '#fff'; g.fillText(p.label, x, y - 21);
     }
     if (me) {
@@ -232,7 +233,7 @@ export function createSimpleMap(el, { center, level }) {
       v = { ...v, ...toLatLon(v, v.w / 2 - left / 2, v.h / 2 + bottom / 2) };
       moved();
     },
-    pin(lat, lon, text) { pins.push({ lat, lon, label: text }); draw(); },
+    pin(lat, lon, text, guess = false) { pins.push({ lat, lon, label: text, guess }); draw(); },
     clearPins() { pins = []; rects = []; draw(); },
     setMe(lat, lon) { me = { lat, lon }; draw(); },
     clearMe() { me = null; draw(); },

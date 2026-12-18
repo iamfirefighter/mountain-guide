@@ -113,7 +113,7 @@ export function guess(net, from, min, { goal = null, via = goal ? [goal] : [], o
   const cut = v => Math.max(0, Math.min(1, v));
   const endMin = begin + sum(2) + (out ? 0 : sum(3));
   const phase = lo >= endMin ? 'back' : min >= endMin ? 'late' : goal && Math.abs(min - goalMin) <= TOP_MIN ? 'top' : out ? 'way' : min < goalMin ? 'up' : 'down';
-  let t = begin, T = endMin;
+  let t = begin, T = endMin, spot = null;      // spot: 보통 걸음이면 지금 있을 자리
   for (const [P, Q, up, down] of steps) {
     const A = up ? [cut((lo - t) / up), cut((hi - t) / up)] : [0, 0];
     const B = down && !out ? [cut((T - hi) / down), cut((T - lo) / down)] : [0, 0];
@@ -121,7 +121,9 @@ export function guess(net, from, min, { goal = null, via = goal ? [goal] : [], o
     if (phase === 'back') paint(P, Q, 0, 1);      // 이미 내려왔을 시간: 멈춰 있을 수 있으니 그 길 전체
     else if (A[0] <= B[1] && B[0] <= A[1] && A[1] > A[0] && B[1] > B[0]) paint(P, Q, Math.min(A[0], B[0]), Math.max(A[1], B[1]));
     else { paint(P, Q, ...A); paint(P, Q, ...B); }
+    const u = min >= t && min < t + up ? (min - t) / up : !out && min <= T && min > T - down ? (T - min) / down : null;
+    if (u !== null && !spot) { const [lon, lat] = geo(net, P[0] + u * (Q[0] - P[0]), P[1] + u * (Q[1] - P[1])); spot = { lat, lon }; }
     t += up; T -= down;
   }
-  return { parts: chain(parts), lo, hi, goalMin, [out ? 'outMin' : 'homeMin']: endMin, phase, passes, km };
+  return { parts: chain(parts), lo, hi, goalMin, [out ? 'outMin' : 'homeMin']: endMin, phase, passes, km, spot };
 }

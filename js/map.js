@@ -106,7 +106,7 @@ export async function createMap(el, { key, center, level }) {
       { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
     // 정확한 자리에는 과녁 점을, 이름표는 그 위에 띄운다.
-    pin(lat, lon, label) { pins.push(overlay(lat, lon, 'here', '', null, 10), overlay(lat, lon, 'mark', label, null, 11, 1.8)); },
+    pin(lat, lon, label, guess = false) { const c = guess ? ' guess' : ''; pins.push(overlay(lat, lon, 'here' + c, '', null, guess ? 12 : 10), overlay(lat, lon, 'mark' + c, label, null, guess ? 13 : 11, 1.8)); },
     // 찍은 자리에서 등산로의 가장 가까운 자리까지 잇는 선. 고른 길과 함께 지워진다.
     link(from, to) {
       picked.push(new K.Polyline({ map, path: [ll(...from), ll(...to)], strokeWeight: 3, strokeColor: '#14213a', strokeOpacity: 0.9, strokeStyle: 'shortdash', zIndex: 10 }),

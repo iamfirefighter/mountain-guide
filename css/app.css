@@ -148,3 +148,5 @@ main{flex:1;position:relative;min-height:0}
 .tag[hidden]{display:none}
 @media (max-width:480px){.bar>div{gap:8px;padding:10px 8px}.bar button{font-size:16px;gap:5px}.bar svg{width:22px;height:22px}}
 .step[hidden]{display:none}
+.sym.mark.guess{background:#e6007e}
+.sym.here.guess{border-color:#e6007e;background:radial-gradient(circle,#e6007e 0 5px,#fff 6px)}
