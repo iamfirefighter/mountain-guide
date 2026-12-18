@@ -51,7 +51,7 @@ export function nearestTrail(data, lat, lon) {
         const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
         const s = L2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2));
         const d = Math.hypot(ax + s * dx, ay + s * dy);
-        if (!best || d < best.distM) best = { trail: t, distM: d, lat: lat + (ay + s * dy) / M, lon: lon + (ax + s * dx) / (M * k) };
+        if (!best || d < best.distM) best = { trail: t, distM: d, lat: lat + (ay + s * dy) / M, lon: lon + (ax + s * dx) / (M * k), h: t.h ? t.h[i - 1] + s * (t.h[i] - t.h[i - 1]) : null };
       }
     }
   }
@@ -63,4 +63,16 @@ export function keysAround(lat, lon, r = 1) {
   const i = Math.floor(lat / TILE_DEG + 1e-9), j = Math.floor(lon / TILE_DEG + 1e-9), out = [];
   for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) out.push(`${i + di}_${j + dj}`);
   return out;
+}
+
+// 고도(등산로 점마다 있는 지도 자료의 높이). 뾰족한 정상에서는 실제보다 10~40m 낮게 나와 10m 단위로만 적는다.
+const ten = v => Math.round(v / 10) * 10;
+export function heightText(near) {
+  if (!near || !Number.isFinite(near.h) || near.distM > 300) return '';
+  return `약 ${ten(near.h)}m${near.distM > 30 ? ` (${ten(near.distM)}m 떨어진 길의 높이)` : ''}`;
+}
+export function heightRange(h) {
+  if (!h?.length) return '';
+  const lo = ten(Math.min(...h)), hi = ten(Math.max(...h));
+  return lo === hi ? `약 ${lo}m` : `약 ${lo}~${hi}m`;
 }

@@ -56,6 +56,7 @@ main{flex:1;position:relative;min-height:0}
 .card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0}
 .card dt{color:var(--muted)}
 .card dd{margin:0}
+.lg-src{margin:0;padding:8px 12px 12px;font-size:11px;line-height:1.4;color:var(--muted)}
 .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:10px;margin:2px 4px 2px 0}
 .tag.warn{background:var(--red-bg);color:var(--red)}
 .tag.info{background:var(--amber-bg);color:var(--amber)}

@@ -2,7 +2,7 @@
 import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, NAVI_PROXY, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
 import { search } from './search.js';
 import { encode } from './nppn.js';
-import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
+import { keysForBounds, keysAround, load, nearestTrail, heightText, heightRange } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
 import { follow, altText } from './gps.js';
@@ -70,7 +70,15 @@ function nppnRow(lat, lon) {
 }
 function coordRows(lat, lon) {
   const f = formats(lat, lon);
-  return `<dt>위경도</dt><dd>${f.dd}</dd><dt>도분</dt><dd>${f.dm}</dd><dt>도분초</dt><dd>${f.dms}</dd>`;
+  return `<dt>위경도</dt><dd>${f.dd}</dd><dt>도분</dt><dd>${f.dm}</dd><dt>도분초</dt><dd>${f.dms}</dd><dt class="alt" hidden>고도</dt><dd class="alt" hidden></dd>`;
+}
+// 카드의 고도 칸. 둘레 등산로 자료에서 어림하고, 가까운 길이 없으면 칸을 숨긴 채 둔다.
+async function fillAlt(lat, lon) {
+  const seq = cardSeq, text = heightText(nearestTrail(await nearbyTiles(lat, lon), lat, lon));
+  if (seq !== cardSeq || !text) return;
+  const cells = $('card').querySelectorAll('.alt');
+  if (cells[1]) cells[1].textContent = text;
+  cells.forEach(x => { x.hidden = false; });
 }
 
 // 카드 아래 '위치 보내기'. 누르면 휴대폰은 공유 창(문자·카톡), PC는 복사.
@@ -141,6 +149,7 @@ function askCard() {
 const nearBox = '<div class="near ways" id="ways"><h3>가는 길</h3><p>주차장에서 걷는 길을 찾는 중…</p></div><div class="near wait" id="near">가까운 헬기장을 찾는 중…</div>';
 async function fillNear(lat, lon) {
   const seq = cardSeq;
+  fillAlt(lat, lon);
   await helisReady;
   const pads = nearest(helis, lat, lon, 2, 30).map(r => ({ ...r, kind: '헬기장', mtn: r.row[3] }));
   const draw = (park, parkNote) => {
@@ -384,6 +393,7 @@ function trailCard(t) {
   showCard(`<h2>${esc(t.name || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
     ${t.mtn ? `<dt>산</dt><dd>${esc(t.mtn)}</dd>` : ''}
     ${t.len_km ? `<dt>거리</dt><dd>${t.len_km} km</dd>` : ''}
+    ${heightRange(t.h) ? `<dt>고도</dt><dd>${heightRange(t.h)}</dd>` : ''}
     ${time ? `<dt>시간</dt><dd>${time}</dd>` : ''}
     ${hazard(t) ? `<dt>위험(과거 조사)</dt><dd>${esc(hazard(t))}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(t.src, 'trail')}</dd></dl>`);
@@ -477,7 +487,8 @@ function legend() {
   const btn = $('btn-legend'), box = $('legend');
   const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
   box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div><h3>길</h3>${LAYERS.slice(0, 3).map(row).join('')}<h3>지점</h3>${LAYERS.slice(3).map(row).join('')}
-    <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>`;
+    <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>
+    <p class="lg-src">고도는 지도 자료로 어림한 값입니다. 뾰족한 정상은 10~40m 낮게 나올 수 있습니다.<br>높이 자료: Copernicus DEM © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved</p>`;
   const apply = () => { keep('sanak-layers', JSON.stringify(shown)); mark(); if (map) redraw(); };
   box.addEventListener('change', e => { shown[e.target.dataset.id] = e.target.checked; apply(); });
   box.querySelector('[data-all]').addEventListener('click', () => {
