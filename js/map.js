@@ -22,6 +22,8 @@ export async function createMap(el, { key, center, level }) {
   const geocoder = new K.services.Geocoder();
   let lines = [], marks = [], rects = [], pins = [], me = null, vw = null;
 
+  // 브이월드 층은 우리 선과 똑같은 자리에 깔리므로, 켜 두면 우리 선을 흐리게 해서 비교할 수 있게 한다.
+  const lineOpacity = official => (vw ? 0.25 : official ? 0.9 : 0.75);
   const ll = (lat, lon) => new K.LatLng(lat, lon);
   const clear = arr => { for (const o of arr) o.setMap(null); arr.length = 0; };
 
@@ -53,9 +55,10 @@ export async function createMap(el, { key, center, level }) {
           map, path: t.coords.map(([lon, lat]) => ll(lat, lon)),
           strokeWeight: official ? 4 : 3,
           strokeColor: t.closed ? '#8a8f99' : official ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8',
-          strokeOpacity: official ? 0.9 : 0.75, strokeStyle: official ? 'solid' : 'shortdash',
+          strokeOpacity: lineOpacity(official), strokeStyle: official ? 'solid' : 'shortdash',
         });
         K.event.addListener(line, 'click', e => onClick(t, e.latLng.getLat(), e.latLng.getLng()));
+        line.official = official;
         lines.push(line);
       }
     },
@@ -88,7 +91,8 @@ export async function createMap(el, { key, center, level }) {
     // 브이월드 WMS를 카카오 타일 위에 얹는다(EPSG:5181, 카카오 타일 체계). 키는 중계 서버가 붙인다.
     setVworld(proxy, layer) {
       if (vw) { map.removeOverlayMapTypeId(K.MapTypeId.VWORLD); vw = null; }
-      if (!proxy) return;
+      const fade = () => { for (const l of lines) l.setOptions({ strokeOpacity: lineOpacity(l.official) }); };
+      if (!proxy) { fade(); return; }
       K.Tileset.add('VWORLD', new K.Tileset({
         width: 256, height: 256,
         getTile(x, y, z) {
@@ -104,6 +108,7 @@ export async function createMap(el, { key, center, level }) {
       }));
       map.addOverlayMapTypeId(K.MapTypeId.VWORLD);
       vw = true;
+      fade();
     },
     regionName(lat, lon) {
       return new Promise(res => geocoder.coord2RegionCode(lon, lat, (r, st) =>
