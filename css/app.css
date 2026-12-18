@@ -111,6 +111,14 @@ main{flex:1;position:relative;min-height:0}
 .near.wait{min-height:270px;color:var(--muted);font-size:13px}
 .near .none{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--muted)}
 .near+dl{margin-top:10px}
+.near b.no{width:26px;height:26px;border-radius:50%;background:var(--act);color:var(--on-act);display:grid;place-items:center;font-size:14px}
+.ways span strong,.ways span small{display:block}
+.ways span small{word-break:keep-all;margin-top:2px;color:var(--ink);font-size:13px}
+.ways em{font-size:18px}
+.ways button[aria-pressed=true]{box-shadow:inset 4px 0 0 var(--pick);padding-left:10px}
+.near .look{width:100%;min-height:44px;padding:0 0 0 34px;color:var(--muted);font-size:13px;text-decoration:underline;border-bottom:1px solid var(--line)}
+.near-row:has(+.look){border-bottom:0}
+.ways .my-pos{width:100%;justify-content:center;margin-top:8px;border:1px solid var(--line);border-radius:8px;font-weight:700}
 .picked{font-style:normal;font-weight:700;color:var(--pick)}
 .hold-hint{top:auto;bottom:24px;white-space:nowrap}
 .map{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}

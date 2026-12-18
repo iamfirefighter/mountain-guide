@@ -1,5 +1,5 @@
 // 화면 연결: 검색 · 조각 그리기 · 카드 · 버튼 · 신호 끊김 표시.
-import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
+import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, NAVI_PROXY, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
 import { search } from './search.js';
 import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
@@ -13,6 +13,8 @@ import { askLink, askText, cleanPhone, smsHref } from './ask.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { watchNight } from './night.js';
+import { network } from './walk.js';
+import { walkable, rank, isStart, wayText, carTimes } from './ways.js';
 import { away, nearest, apart, doubt, label, plainWords } from './rescue.js';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +27,7 @@ const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geums
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
-let hold = null, helis = [], helisReady = null, lastPark = null;
+let hold = null, helis = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -132,9 +134,9 @@ function askCard() {
   });
 }
 
-// 카드 아래 '가까운 헬기장·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
+// 카드 아래 '가는 길'과 '가까운 헬기장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
 // 산림청 '시종점'은 등산로 조각의 끝점이라 능선 위에도 있다. 산 입구로 안내하지 않는다.
-const nearBox = '<div class="near wait" id="near">가까운 헬기장·주차장을 찾는 중…</div>';
+const nearBox = '<div class="near ways" id="ways"><h3>가는 길</h3><p>주차장에서 걷는 길을 찾는 중…</p></div><div class="near wait" id="near">가까운 헬기장을 찾는 중…</div>';
 async function fillNear(lat, lon) {
   const seq = cardSeq;
   await helisReady;
@@ -155,15 +157,64 @@ async function fillNear(lat, lon) {
       map.fit([[lat, lon], [r.row[1], r.row[2]]], panelPad());
     }));
   };
-  draw([], '찾는 중…');
+  draw([], '');
   // 걸어가며 자꾸 새로 그릴 때 카카오에 매번 묻지 않도록 300m 안에서는 앞의 답을 쓴다.
   if (!lastPark || away(lat, lon, lastPark.lat, lastPark.lon).m > 300) {
     const rows = navigator.onLine && map ? await map.parking(lat, lon) : [];
     lastPark = rows.length ? { lat, lon, rows } : null;
   }
-  const parks = lastPark ? apart(lastPark.rows, lat, lon, 2, 1000) : [];
-  if (parks.length) draw(parks.map(r => ({ ...r, kind: '주차장' })));
-  else draw([], navigator.onLine && !map?.simple ? '10km 안에서 못 찾음' : '인터넷이 있어야 찾습니다');
+  if (seq !== cardSeq) return;
+  const tiles = await nearbyTiles(lat, lon);
+  if (seq !== cardSeq) return;
+  const key = Object.keys(tiles).sort().join();
+  if (lastNet?.key !== key) lastNet = { key, net: network([...new Map(Object.values(tiles).flatMap(x => x.trails).map(t => [t.id, t])).values()]) };
+  const begins = Object.values(tiles).flatMap(x => x.points).filter(p => p.kind === 'entrance')
+    .map(p => [/주차장/.test(p.name) ? `${p.mtn || ''} 주차장`.trim() : `${(p.mtn || '').split('_')[0]} 등산로 출발점`.trim(), p.lat, p.lon, 'start']);
+  const list = walkable(lastNet.net, lastPark ? apart(lastPark.rows, lat, lon, 15, 300).map(r => r.row) : [], { lat, lon }, apart(begins, lat, lon, 15, 300).map(r => r.row));
+  // 걷는 길로 이어지는 주차장이 없어도 가까운 주차장은 알려 준다.
+  if (!list.length && lastPark) draw(apart(lastPark.rows, lat, lon, 2, 1000).map(r => ({ ...r, kind: '주차장' })));
+  await fillWays(seq, list, lat, lon);
+}
+
+// 차 + 도보로 빠른 두 길. 누르면 걷는 길을 지도에 굵게 칠한다.
+async function fillWays(seq, list, lat, lon) {
+  const draw = (cars, note) => {
+    const el = $('ways');
+    if (seq !== cardSeq || !el) return;
+    const two = rank(list, cars);
+    el.innerHTML = `<h3>가는 길 <small>${cars ? '차 + 도보' : '걷는 시간'}</small></h3>${two.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}" aria-pressed="false">
+      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? `${r.total ?? Math.round(r.w.min)}분` : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">주차장 아님 · 차 댈 자리 위성으로 보기</button>` : ''}`).join('')
+      || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 거리와 경사로 계산한 보통 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
+    el.querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('button[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b));
+      showWay(two[Number(b.dataset.n)], lat, lon);
+    }));
+    el.querySelectorAll('.look').forEach(b => b.addEventListener('click', () => {
+      const { row } = two[Number(b.dataset.at)];
+      satellite(true); map?.clearPins(); map?.pin(row[1], row[2], row[0]); go(row[1], row[2], 1);
+    }));
+    el.querySelector('.my-pos')?.addEventListener('click', e => {
+      e.currentTarget.textContent = '내 위치를 찾는 중…';
+      navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lon: p.coords.longitude }; fillWays(seq, list, lat, lon); },
+        () => draw(null, '<p>내 위치를 못 받아 차 시간은 뺐습니다.</p>'), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  };
+  const here = myPos && away(myPos.lat, myPos.lon, lat, lon).m < 300;
+  if (!list.length || !NAVI_PROXY || here) { draw(null, ''); return; }
+  if (!myPos) { draw(null, '<button type="button" class="my-pos">내 위치에서 차 시간까지 더하기</button>'); return; }
+  draw(null, '<p>차 시간을 묻는 중…</p>');
+  const cars = await carTimes(NAVI_PROXY, myPos, list);
+  draw(cars, cars ? '' : '<p>차 시간을 못 받아 걷는 시간만 보여 줍니다.</p>');
+}
+
+function showWay(r, lat, lon) {
+  if (!map) return;
+  const { path } = r.w, end = path.at(-1);
+  map.clearPins(); map.pin(r.row[1], r.row[2], r.row[0]); map.pin(lat, lon, '여기');
+  map.pickTrails([{ coords: path }]);
+  map.link([r.row[1], r.row[2]], [path[0][1], path[0][0]]);
+  map.link([lat, lon], [end[1], end[0]]);
+  map.fit([[lat, lon], [r.row[1], r.row[2]], ...path.map(([x, y]) => [y, x])], panelPad());
 }
 
 // 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
@@ -252,7 +303,7 @@ function placeCard(p) {
   if (p.kind === 'sign') return signCard(p);
   const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
   showCard(`<h2>${esc(plainWords(p.name) || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
-    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '등산로 끝점·주차장' : p.kind))}</dd>
+    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? (/주차장/.test(p.name) ? '주차장' : '등산로 출발점') : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, plainWords(p.name) || KIND[p.kind] || '지점')}`);
   fillNear(p.lat, p.lon);
@@ -376,11 +427,10 @@ function bindResults(results) {
   });
 }
 
+const satellite = on => { $('btn-sat').setAttribute('aria-pressed', on); map?.setSatellite(on); };
+
 function buttons() {
-  $('btn-sat').addEventListener('click', e => {
-    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-    e.currentTarget.setAttribute('aria-pressed', on); map?.setSatellite(on);
-  });
+  $('btn-sat').addEventListener('click', e => satellite(e.currentTarget.getAttribute('aria-pressed') !== 'true'));
   $('btn-gps').addEventListener('click', e => {
     const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
@@ -388,7 +438,7 @@ function buttons() {
     let at = null;
     stopGps = follow(navigator.geolocation, {
       async onFix({ lat, lon, acc, alt, first }) {
-        map?.setMe(lat, lon);
+        map?.setMe(lat, lon); myPos = { lat, lon };
         let card = null;
         const showAlt = () => { const el = $('gps-alt'); if (el) el.textContent = altText(alt); };
         // 내 위치 카드가 떠 있는 동안 20m 넘게 움직이면 좌표도 새로 적는다.
