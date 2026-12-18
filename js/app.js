@@ -5,7 +5,7 @@ import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail, heightText, heightRange } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
-import { follow, altText } from './gps.js';
+import { follow } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message, cardText, driveLink } from './share.js';
@@ -14,7 +14,7 @@ import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { watchNight } from './night.js';
 import { network } from './walk.js';
-import { walkable, rank, isStart, wayText, carTimes, roadEnd } from './ways.js';
+import { walkable, rank, isStart, wayText, carTimes, roadEnd, byRoad, spend } from './ways.js';
 import { COURSES, plan, fillTrails, between } from './courses.js';
 import { elapsed, flood, guess, reachable, reachTiles } from './guess.js';
 import { away, nearest, apart, doubt, label, plainWords } from './rescue.js';
@@ -74,8 +74,14 @@ function coordRows(lat, lon) {
 }
 // 카드의 고도 칸. 둘레 등산로 자료에서 어림하고, 가까운 길이 없으면 칸을 숨긴 채 둔다.
 async function fillAlt(lat, lon) {
-  const seq = cardSeq, text = heightText(nearestTrail(await nearbyTiles(lat, lon), lat, lon));
-  if (seq !== cardSeq || !text) return;
+  const seq = cardSeq, near = nearestTrail(await nearbyTiles(lat, lon), lat, lon);
+  if (seq !== cardSeq) return;
+  altNear = near; putAlt();
+}
+let altNear = null, myAlt = null;
+function putAlt() {
+  const text = heightText(altNear, $('gps-alt') ? myAlt : null);
+  if (!text) return;
   const cells = $('card').querySelectorAll('.alt');
   if (cells[1]) cells[1].textContent = text;
   cells.forEach(x => { x.hidden = false; });
@@ -181,12 +187,23 @@ async function fillNear(lat, lon) {
   if (lastNet?.key !== key) lastNet = { key, net: network([...new Map(Object.values(tiles).flatMap(x => x.trails).map(t => [t.id, t])).values()]) };
   const begins = Object.values(tiles).flatMap(x => x.points).filter(p => p.kind === 'entrance')
     .map(p => [/주차장/.test(p.name) ? `${p.mtn || ''} 주차장`.trim() : `${(p.mtn || '').split('_')[0]} 등산로 출발점`.trim(), p.lat, p.lon, 'start']);
-  const list = walkable(lastNet.net, lastPark ? apart(lastPark.rows, lat, lon, 15, 300).map(r => r.row) : [], { lat, lon }, apart(begins, lat, lon, 15, 300).map(r => r.row));
+  const to = { lat, lon }, lots = lastPark ? apart(lastPark.rows, lat, lon, 15, 300).map(r => r.row) : [];
   // 찻길이 상대 가까이까지 나 있으면 그 끝에서 걷는 길을 더한다. 차 출발지는 길이 있는 아무 곳이면 된다.
-  const to = { lat, lon }, from = myPos ?? (lastPark ? { lat: lastPark.rows.at(-1)[1], lon: lastPark.rows.at(-1)[2] } : null);
-  const ask = NAVI_PROXY && navigator.onLine && from ? await carTimes(NAVI_PROXY, from, [{ row: ['', lat, lon] }], 6000) : null;
-  if (seq !== cardSeq) return;
-  const road = roadEnd(lastNet.net, ask?.[0], to);
+  // 같은 물음에 등산로 출발점도 넣어, 차가 못 가는 산속 출발점을 뺀다. 가까운 주차장(lots[0])은 답이 제대로 오는지 보는 기준이다.
+  const base = lots.at(-1), from = base ? { lat: base[1], lon: base[2] } : myPos;
+  let starts = apart(begins, lat, lon, 15, 300).map(r => r.row), list, car = null;
+  for (let turn = 0; ; turn++) {
+    list = walkable(lastNet.net, lots, to, starts);
+    const asked = list.map(r => r.row).filter(r => r[3] === 'start' && !r[4]);
+    if (turn === 3 || !NAVI_PROXY || !navigator.onLine || !from || turn && !asked.length) break;
+    const goals = [...asked, ...turn ? [] : [['', lat, lon]], ...lots.length > 1 ? [lots[0]] : []];
+    const got = await carTimes(NAVI_PROXY, from, goals.map(row => ({ row })), 6000);
+    if (seq !== cardSeq) return;
+    if (!got) break;
+    if (!turn) car = got[asked.length];
+    starts = [...byRoad(asked, got), ...starts.filter(s => !asked.includes(s))];
+  }
+  const road = roadEnd(lastNet.net, car, to);
   if (road) list.splice(0, list.length, road, ...list.filter(r => r.w.reached).slice(0, 4));
   // 걷는 길로 이어지는 주차장이 없어도 가까운 주차장은 알려 준다.
   if (!list.length && lastPark) draw(apart(lastPark.rows, lat, lon, 2, 1000).map(r => ({ ...r, kind: '주차장' })));
@@ -200,7 +217,7 @@ async function fillWays(seq, list, lat, lon) {
     if (seq !== cardSeq || !el) return;
     const two = rank(list, cars);
     el.innerHTML = `<h3>가는 길 <small>${cars ? '차 + 도보' : '차에서 내려 걷는 시간'}</small></h3>${two.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}" aria-pressed="false">
-      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? `${r.total ?? Math.round(r.w.min)}분` : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">${r.row[3] === 'road' ? '차 댈 자리 위성으로 보기' : '주차장 아님 · 주차위치 위성으로 보기'}</button>` : ''}`).join('')
+      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? (r.total ? `${r.total}분` : spend(r.w.min)) : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">${r.row[3] === 'road' ? '군부대·차단기로 막힌 길일 수 있음 · 위성으로 보기' : r.row[4] ? '주차장 아님 · 주차위치 위성으로 보기' : '차로 갈 수 있는지 모름 · 위성으로 보기'}</button>` : ''}`).join('')
       || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 거리와 경사로 계산한 보통 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
     el.querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('button[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b));
@@ -580,13 +597,13 @@ function buttons() {
       async onFix({ lat, lon, acc, alt, first }) {
         map?.setMe(lat, lon); myPos = { lat, lon };
         let card = null;
-        const showAlt = () => { const el = $('gps-alt'); if (el) el.textContent = altText(alt); };
+        myAlt = alt;
         // 내 위치 카드가 떠 있는 동안 20m 넘게 움직이면 좌표도 새로 적는다.
         const moved = first || ($('gps-alt') && Math.hypot(lat - at.lat, (lon - at.lon) * 0.8) * 111320 > 20);
-        if (moved) { at = { lat, lon }; card = pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`, `<span class="tag info" id="gps-alt">${altText(alt)}</span>`); }
+        if (moved) { at = { lat, lon }; card = pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`, '<i id="gps-alt" hidden></i>'); }
         go(lat, lon);
         await card;
-        showAlt();
+        if ($('gps-alt')) putAlt();
       },
       onStatus(text, stopped) {
         cardSeq++;

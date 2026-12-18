@@ -67,7 +67,9 @@ export function keysAround(lat, lon, r = 1) {
 
 // 고도(등산로 점마다 있는 지도 자료의 높이). 뾰족한 정상에서는 실제보다 10~40m 낮게 나와 10m 단위로만 적는다.
 const ten = v => Math.round(v / 10) * 10;
-export function heightText(near) {
+// gps: 내 위치일 때 휴대폰이 준 높이. 고도가 두 개 적히면 헷갈리므로 더 믿을 만한 하나만 적는다.
+export function heightText(near, gps = null) {
+  if (gps !== null && !(Number.isFinite(near?.h) && near.distM <= 100)) return `약 ${ten(gps)}m (GPS라 실제와 수십 m 다를 수 있음)`;
   if (!near || !Number.isFinite(near.h) || near.distM > 300) return '';
   return `약 ${ten(near.h)}m${near.distM > 30 ? ` (${ten(near.distM)}m 떨어진 길의 높이)` : ''}`;
 }

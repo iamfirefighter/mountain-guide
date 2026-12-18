@@ -31,10 +31,25 @@ export function rank(list, cars) {
   return other ? [first, other] : [first];
 }
 
+// 카카오가 찻길로 데려다주는 출발점만 남긴다. answers: 같은 순서의 차 시간 답(null이면 차로 못 감, 없으면 모름).
+// 산림청 '시종점'에는 산속 갈림길도 섞여 있어, 높이로는 고갯길 주차장과 구별할 수 없다.
+const ROAD_M = 500, STOP_M = 100;
+export function byRoad(starts, answers) {
+  return starts.flatMap((row, i) => {
+    const a = answers?.[i];
+    if (a === undefined) return [row];
+    if (!a) return [];
+    const gap = a.end ? away(a.end[0], a.end[1], row[1], row[2]).m : 0;
+    // 차가 앞에서 멈추면 그 자리를 출발점으로 삼는다. 그래야 걷는 시간과 길찾기가 맞는다.
+    return gap > ROAD_M ? [] : [[row[0], ...gap > STOP_M ? a.end : row.slice(1, 3), row[3], true]];
+  });
+}
+
+export const spend = min => min < 1 ? '1분 안' : `${Math.round(min)}분`;
 const km = m => m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(1)}km`;
 export function wayText({ w, car, noCar }) {
   if (!w.reached) return `등산로가 중간에 끊김 · 거기서 직선 ${km(w.leftM)} 남음`;
-  return [noCar && '차 시간 모름', `${car ? `차 ${car.min}분 + ` : ''}도보 ${Math.round(w.min)}분`, km(w.m + (w.startM ?? 0) + (w.endM ?? 0)), w.up >= 10 && `오르막 ${Math.round(w.up)}m`,
+  return [noCar && '차 시간 모름', `${car ? `차 ${car.min}분 + ` : ''}도보 ${spend(w.min)}`, km(w.m + (w.startM ?? 0) + (w.endM ?? 0)), w.up >= 10 && `오르막 ${Math.round(w.up)}m`,
     w.direct && '등산로 없이 직선거리', w.off && '비법정·출입금지로 적힌 길 포함',
     w.guessed && '시간은 어림'].filter(Boolean).join(' · ');
 }
