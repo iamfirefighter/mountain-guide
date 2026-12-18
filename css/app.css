@@ -1,0 +1,56 @@
+:root{--ink:#14213a;--ink-2:#3d4a63;--muted:#6a7489;--navy:#0f2747;--navy-2:#1d3d6b;--line:#d9dfe8;--soft:#f2f5f9;
+--red:#bb2d22;--red-bg:#fdecea;--amber:#956200;--amber-bg:#fff5d6;--green:#22874f;--green-bg:#e4f4ea;--blue:#1f62c9;--blue-bg:#e8f0fc}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--ink)}
+body{display:flex;flex-direction:column}
+.top{background:var(--navy);color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:17px;margin:0;white-space:nowrap}
+#search{display:flex;flex:1;min-width:220px;gap:6px}
+#q{flex:1;font-size:16px;padding:9px 10px;border:0;border-radius:8px}
+#search button{white-space:nowrap;font-size:15px;padding:0 14px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-weight:700}
+.band{background:var(--amber-bg);color:var(--amber);padding:6px 12px;font-weight:700;font-size:14px;border-bottom:1px solid #ecd28f}
+main{flex:1;position:relative;min-height:0}
+.map{position:absolute;inset:0;background:#e9edf2}
+.map-msg{position:absolute;top:40%;left:0;right:0;text-align:center;color:var(--ink-2);padding:0 20px;z-index:2}
+.hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(15,39,71,.88);color:#fff;
+  padding:6px 12px;border-radius:16px;font-size:13px;z-index:5;margin:0}
+.fabs{position:absolute;right:10px;top:50px;display:flex;flex-direction:column;gap:8px;z-index:5}
+.fab{width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--navy);font-size:12px;
+  font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.18);letter-spacing:-.5px;padding:0;font-size:11px}
+.fab[aria-pressed=true]{background:var(--navy);color:#fff}
+.panel{position:absolute;left:0;right:0;bottom:0;max-height:48%;overflow:auto;background:#fff;z-index:6;
+  border-top-left-radius:14px;border-top-right-radius:14px;box-shadow:0 -2px 10px rgba(0,0,0,.15)}
+.panel:empty,.panel.empty{display:none}
+.foot{background:var(--soft);color:var(--muted);font-size:12px;text-align:center;padding:5px;border-top:1px solid var(--line)}
+@media (max-width:480px){.top h1{display:none}}
+@media (min-width:1024px){
+  .panel{top:0;bottom:0;right:auto;width:380px;max-height:none;border-radius:0;box-shadow:2px 0 8px rgba(0,0,0,.12)}
+  .panel.empty{display:none}
+  .map-msg{left:380px}
+}
+#results ul{list-style:none;margin:0;padding:0}
+#results li button{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 14px;font-size:15px;color:var(--ink)}
+#results li button:hover{background:var(--soft)}
+.r-name{font-weight:700}
+.r-meta{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.r-head{padding:8px 14px;font-size:13px;color:var(--muted);background:var(--soft)}
+.card{padding:12px 14px;font-size:14px;line-height:1.55}
+.card h2{font-size:17px;margin:0 0 6px}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0}
+.card dt{color:var(--muted)}
+.card dd{margin:0}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:10px;margin:2px 4px 2px 0}
+.tag.warn{background:var(--red-bg);color:var(--red)}
+.tag.info{background:var(--amber-bg);color:var(--amber)}
+.tag.ok{background:var(--green-bg);color:var(--green)}
+.close{float:right;border:0;background:none;font-size:20px;color:var(--muted)}
+.big{font-size:20px;font-weight:800;letter-spacing:1px}
+.sym{font:700 13px/1 sans-serif;transform:translate(-50%,-50%);cursor:pointer;text-shadow:0 0 2px #fff,0 0 2px #fff}
+.sym.peak{color:#7a3e00;font-size:14px}
+.sym.sign{width:11px;height:11px;border-radius:50%;background:var(--blue);border:2px solid #fff}
+.sym.sign.nocall{border-color:var(--red)}
+.sym.sign.mismatch{background:var(--amber)}
+.sym.heli{color:#fff;background:var(--green);border-radius:3px;padding:1px 3px;font-size:11px}
+.sym.entrance{color:var(--navy);font-size:12px}
+.sym.mark{background:var(--red);color:#fff;padding:3px 7px;border-radius:12px;font-size:12px;white-space:nowrap}
+.sym.me{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px rgba(31,98,201,.25)}

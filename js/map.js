@@ -1,0 +1,117 @@
+// 지도 층. 카카오를 아는 유일한 파일이다. 나중에 브이월드 지도로 바꿀 때 이 파일만 같은 모양으로 새로 쓴다.
+// 내보내는 것: createMap(el, opts) → Promise<지도 객체>. 지도 객체의 함수는 아래 반환값에 모두 있다.
+
+function loadSdk(key) {
+  if (globalThis.kakao?.maps) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (!key) { reject(new Error('카카오 JavaScript 키가 없습니다 (web/js/config.js)')); return; }
+    const s = document.createElement('script');
+    s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&libraries=services&autoload=false`;
+    s.onload = () => kakao.maps.load(resolve);
+    s.onerror = () => reject(new Error('카카오 지도를 불러오지 못했습니다 (인터넷 연결 또는 키 도메인 확인)'));
+    document.head.appendChild(s);
+  });
+}
+
+const SYMBOL = { peak: '▲', heli: 'H', entrance: '◆', landmark: '★', spot: '·' };
+
+export async function createMap(el, { key, center, level }) {
+  await loadSdk(key);
+  const K = kakao.maps;
+  const map = new K.Map(el, { center: new K.LatLng(center.lat, center.lon), level });
+  const geocoder = new K.services.Geocoder();
+  let lines = [], marks = [], rects = [], pins = [], me = null, vw = null;
+
+  const ll = (lat, lon) => new K.LatLng(lat, lon);
+  const clear = arr => { for (const o of arr) o.setMap(null); arr.length = 0; };
+
+  function overlay(lat, lon, cls, text, onClick, z = 3) {
+    const div = document.createElement('div');
+    div.className = 'sym ' + cls;
+    if (text) div.textContent = text;
+    if (onClick) div.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+    const o = new K.CustomOverlay({ position: ll(lat, lon), content: div, xAnchor: 0.5, yAnchor: 0.5, zIndex: z, clickable: true });
+    o.setMap(map);
+    return o;
+  }
+
+  return {
+    center() { const c = map.getCenter(); return { lat: c.getLat(), lon: c.getLng() }; },
+    level: () => map.getLevel(),
+    bounds() {
+      const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
+      return { south: sw.getLat(), west: sw.getLng(), north: ne.getLat(), east: ne.getLng() };
+    },
+    onIdle(cb) { K.event.addListener(map, 'idle', cb); },
+    onClick(cb) { K.event.addListener(map, 'click', e => cb(e.latLng.getLat(), e.latLng.getLng())); },
+    panTo(lat, lon, lvl) { if (lvl) map.setLevel(lvl); map.panTo(ll(lat, lon)); },
+    setTrails(trails, onClick) {
+      clear(lines);
+      for (const t of trails) {
+        const official = t.detail;
+        const line = new K.Polyline({
+          map, path: t.coords.map(([lon, lat]) => ll(lat, lon)),
+          strokeWeight: official ? 4 : 3,
+          strokeColor: t.closed ? '#8a8f99' : official ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8',
+          strokeOpacity: official ? 0.9 : 0.75, strokeStyle: official ? 'solid' : 'shortdash',
+        });
+        K.event.addListener(line, 'click', e => onClick(t, e.latLng.getLat(), e.latLng.getLng()));
+        lines.push(line);
+      }
+    },
+    setPoints(points, onClick) {
+      clear(marks);
+      for (const p of points) {
+        let cls = p.kind, text = SYMBOL[p.kind] ?? '';
+        if (p.kind === 'sign') { text = ''; if (p.callable === false) cls += ' nocall'; if (p.num_mismatch) cls += ' mismatch'; }
+        marks.push(overlay(p.lat, p.lon, cls, text, () => onClick(p), p.kind === 'sign' ? 4 : 3));
+      }
+    },
+    // pad: 패널에 가리는 쪽 여백(px) {left, bottom}
+    showRects(list, pad = {}) {
+      clear(rects);
+      for (const r of list) {
+        rects.push(new K.Rectangle({ map, bounds: new K.LatLngBounds(ll(r.south, r.west), ll(r.north, r.east)),
+          strokeWeight: 2, strokeColor: '#bb2d22', strokeOpacity: 0.9, fillColor: '#bb2d22', fillOpacity: 0.12 }));
+      }
+      if (list.length) {
+        const b = new K.LatLngBounds();
+        for (const r of list) { b.extend(ll(r.south, r.west)); b.extend(ll(r.north, r.east)); }
+        map.setBounds(b, 30, 30, 30 + (pad.bottom ?? 0), 30 + (pad.left ?? 0));
+      }
+    },
+    pin(lat, lon, label) { pins.push(overlay(lat, lon, 'mark', label, null, 6)); },
+    clearPins() { clear(pins); clear(rects); },
+    setMe(lat, lon) { if (me) me.setMap(null); me = overlay(lat, lon, 'me', '', null, 7); },
+    clearMe() { if (me) me.setMap(null); me = null; },
+    setSatellite(on) { map.setMapTypeId(on ? K.MapTypeId.HYBRID : K.MapTypeId.ROADMAP); },
+    // 브이월드 WMS를 카카오 타일 위에 얹는다(EPSG:5181, 카카오 타일 체계). 키는 중계 서버가 붙인다.
+    setVworld(proxy, layer) {
+      if (vw) { map.removeOverlayMapTypeId(K.MapTypeId.VWORLD); vw = null; }
+      if (!proxy) return;
+      K.Tileset.add('VWORLD', new K.Tileset({
+        width: 256, height: 256,
+        getTile(x, y, z) {
+          const size = 256 * 0.25 * 2 ** (z - 1);
+          const minx = -30000 + x * size, miny = -60000 + y * size;
+          const img = document.createElement('img');
+          img.referrerPolicy = 'origin';   // 중계 서버가 Referer로 허용한 주소인지 본다
+          img.src = `${proxy}/wms?service=WMS&request=GetMap&version=1.3.0&layers=${layer}&styles=${layer}`
+            + `&crs=EPSG:5181&bbox=${minx},${miny},${minx + size},${miny + size}&width=256&height=256&format=image/png&transparent=true`;
+          img.width = 256; img.height = 256;
+          return img;
+        },
+      }));
+      map.addOverlayMapTypeId(K.MapTypeId.VWORLD);
+      vw = true;
+    },
+    regionName(lat, lon) {
+      return new Promise(res => geocoder.coord2RegionCode(lon, lat, (r, st) =>
+        res(st === K.services.Status.OK && r[0] ? `${r[0].region_1depth_name} ${r[0].region_2depth_name}` : '')));
+    },
+    geocode(addr) {
+      return new Promise(res => geocoder.addressSearch(addr, (r, st) =>
+        res(st === K.services.Status.OK && r[0] ? { lat: Number(r[0].y), lon: Number(r[0].x) } : null)));
+    },
+  };
+}

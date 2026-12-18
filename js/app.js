@@ -1,0 +1,243 @@
+// 화면 연결: 검색 · 조각 그리기 · 카드 · 버튼 · 신호 끊김 표시.
+import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
+import { search } from './search.js';
+import { encode } from './nppn.js';
+import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
+import { createMap } from './map.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const KIND = { peak: '봉우리', trail: '등산로', course: '금산군 코스', landmark: '명소', sign: '표지판', spot: '지점' };
+const SRC = { forest: '산림청', nps: '국립공원공단', nps_scene: '국립공원공단', gpx: '봉우리 GPX', osm: 'OSM', geumsan: '금산군' };
+const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geumsan: 'geumsan' };
+
+let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
+let offlineTiles = false, missingTiles = false, gpsWatch = null, searchSeq = 0, cardSeq = 0;
+
+function srcLine(src, kind) {
+  const key = kind === 'sign' && src === 'nps' ? 'nps_sign' : src === 'nps' && kind !== 'trail' ? 'nps_scene' : DATE[src] ?? src;
+  const date = manifest.sources?.[key];
+  return `${esc(SRC[src] ?? src)}${date ? ` · 자료 기준일 ${esc(date)}` : ''}`;
+}
+
+function band() {
+  const msgs = [];
+  if (!navigator.onLine || offlineTiles) msgs.push('신호 없음 — 저장된 자료로 표시 중');
+  if (missingTiles) msgs.push('이 지역은 아직 저장되지 않았습니다');
+  $('band').hidden = !msgs.length;
+  $('band').textContent = msgs.join(' · ');
+}
+
+// 결과 패널이 지도를 가리는 크기(넓은 화면은 왼쪽, 좁은 화면은 아래)
+function panelPad() {
+  const el = $('panel');
+  if (el.classList.contains('empty')) return {};
+  return innerWidth >= 1024 ? { left: el.offsetWidth } : { bottom: el.offsetHeight };
+}
+
+function panel() { $('panel').classList.toggle('empty', !$('results').innerHTML && !$('card').innerHTML); }
+function showCard(html) { $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
+function showResults(html) { $('results').innerHTML = html; panel(); }
+
+function nppnRow(lat, lon) {
+  const n = encode(lat, lon);
+  return `<dt>국가지점번호</dt><dd class="big">${n ? esc(n.slice(0, 2) + ' ' + n.slice(2, 6) + ' ' + n.slice(6)) : '격자 밖'}</dd>`;
+}
+
+async function nearbyTiles(lat, lon) {
+  const keys = keysAround(lat, lon).filter(k => tileSet.has(k));
+  const have = Object.fromEntries(keys.filter(k => loaded[k]).map(k => [k, loaded[k]]));
+  const need = keys.filter(k => !loaded[k]);
+  if (!need.length) return have;
+  const cache = 'caches' in globalThis ? await caches.open('sanak-data') : null;
+  return { ...have, ...(await load(need, { cache })).data };
+}
+
+// 가장 가까운 등산로는 그 지점 둘레 조각에서만 찾는다(보던 지역의 자료를 쓰지 않는다).
+async function pointCard(lat, lon, title = '선택한 지점', note = '') {
+  const seq = ++cardSeq;
+  const body = trail => `<h2>${esc(title)}</h2>${note}<dl>${nppnRow(lat, lon)}
+    <dt>좌표</dt><dd>${lat.toFixed(5)}, ${lon.toFixed(5)}</dd>
+    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>`;
+  showCard(body('불러오는 중…'));
+  const near = nearestTrail(await nearbyTiles(lat, lon), lat, lon);
+  if (seq !== cardSeq) return;
+  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${Math.round(near.distM)}m) · ${srcLine(near.trail.src, 'trail')}`
+    : '근처 자료 없음';
+  showCard(body(text));
+}
+
+function trailCard(t) {
+  const tags = [];
+  if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
+  if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
+  if (t.closed) tags.push('<span class="tag warn">통제 구간</span>');
+  const time = [t.up_min && `오르막 ${t.up_min}분`, t.down_min && `내리막 ${t.down_min}분`].filter(Boolean).join(' · ');
+  showCard(`<h2>${esc(t.name || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
+    ${t.mtn ? `<dt>산</dt><dd>${esc(t.mtn)}</dd>` : ''}
+    ${t.len_km ? `<dt>거리</dt><dd>${t.len_km} km</dd>` : ''}
+    ${time ? `<dt>시간</dt><dd>${time}</dd>` : ''}
+    ${t.risk ? `<dt>위험·통제</dt><dd>${esc(t.risk)}</dd>` : ''}
+    <dt>출처</dt><dd>${srcLine(t.src, 'trail')}</dd></dl>`);
+}
+
+function signCard(p) {
+  cardSeq++;
+  const tags = [];
+  if (p.callable === false) tags.push('<span class="tag warn">통화 불가</span>');
+  if (p.num_mismatch) tags.push('<span class="tag warn">표지판 번호가 실제 위치와 다름</span>');
+  if (p.moved_reason) tags.push(`<span class="tag info">${esc(p.moved_reason)}</span>`);
+  const src = p.nppn_src && p.nppn_src.replace(/\s/g, '') !== p.nppn ? `<dt>표지판에 적힌 번호</dt><dd>${esc(p.nppn_src)}${
+    p.num_mismatch ? ` (그 번호 자리는 여기서 ${p.nppn_dist_m}m)` : ''}</dd>` : '';
+  showCard(`<h2>${esc(p.no || '번호 없음')}</h2>${tags.join('')}<dl>
+    <dt>위치명</dt><dd>${esc(p.name)}</dd>
+    ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
+    ${nppnRow(p.lat, p.lon)}${src}
+    ${p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}
+    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>`);
+}
+
+function placeCard(p) {
+  cardSeq++;
+  if (p.kind === 'sign') return signCard(p);
+  const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
+  showCard(`<h2>${esc(p.name || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
+    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
+    ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
+    ${nppnRow(p.lat, p.lon)}
+    <dt>좌표</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</dd>
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}</dd></dl>`);
+}
+
+async function courseCard(entry) {
+  cardSeq++;
+  const x = entry[6] ?? {};
+  showCard(`<h2>${esc(x.course ?? entry[0])}</h2><dl>
+    <dt>노선</dt><dd>${esc(x.route)}</dd><dt>시점</dt><dd>${esc(x.start_addr)}</dd>
+    <dt>출처</dt><dd>${srcLine('geumsan')}</dd></dl>`);
+  if (map && x.start_addr) {
+    const at = await map.geocode(x.start_addr);
+    if (at) map.pin(at.lat, at.lon, '◆ 시점 (주소 기준 위치)');
+  }
+}
+
+async function refresh() {
+  if (!map) return;
+  const lvl = map.level();
+  $('hint').hidden = lvl <= TILE_MAX_LEVEL;
+  if (lvl > TILE_MAX_LEVEL) { map.setTrails([], trailCard); map.setPoints([], placeCard); return; }
+  const b = map.bounds();
+  const keys = (keysForBounds(b.south, b.west, b.north, b.east) ?? []).filter(k => tileSet.has(k));
+  const cache = 'caches' in globalThis ? await caches.open('sanak-data') : null;
+  const r = await load(keys, { cache });
+  loaded = r.data; offlineTiles = r.offline; missingTiles = r.missing.length > 0; band();
+  const trails = [], points = [], seen = new Set();
+  for (const t of Object.values(loaded)) {
+    for (const tr of t.trails) if (!seen.has(tr.id) && (tr.src !== 'osm' || lvl <= OSM_MAX_LEVEL)) { seen.add(tr.id); trails.push(tr); }
+    for (const p of t.points) if (p.kind !== 'spot' || lvl <= 4) points.push(p);
+  }
+  map.setTrails(trails, trailCard);
+  map.setPoints(points, placeCard);
+}
+
+async function runSearch(text) {
+  if (!index.length) { showResults('<div class="r-head">검색 자료를 불러오는 중…</div>'); await indexReady; }
+  if (map) map.clearPins();
+  const scope = map && map.level() <= 9 ? { ...map.center(), radiusKm: 20 } : undefined;
+  const r = search(index, text, scope), wide = !!r.wide;
+  if (r.type === 'coord' || r.type === 'nppn') {
+    if (!r.point) { showResults('<div class="r-head">번호를 해석하지 못했습니다</div>'); return; }
+    const wrong = r.results ?? [];
+    const note = wrong.length ? `<span class="tag warn">이 번호는 표지판 ${esc(wrong.map(x => x.entry[0]).join(', '))}에 잘못 적힌 번호입니다.
+      실제 표지판 위치는 목록에서 고르세요.</span>` : '';
+    if (map) {
+      map.panTo(r.point.lat, r.point.lon, 4);
+      map.pin(r.point.lat, r.point.lon, r.type === 'nppn' ? r.code : '좌표');
+      for (const x of wrong) map.pin(x.entry[2], x.entry[3], `표지판 ${x.entry[0]} 실제 위치`);
+    }
+    pointCard(r.point.lat, r.point.lon, r.type === 'nppn' ? `국가지점번호 ${r.code}` : '입력한 좌표', note);
+    showResults(wrong.length ? listHtml(wrong, '이 번호가 적힌 표지판(번호가 실제 위치와 다름)') : '');
+    bindResults(wrong);
+    return;
+  }
+  if (r.type === 'nppn_partial') {
+    if (r.areas.tooMany) { showResults('<div class="r-head">후보가 너무 넓습니다. 숫자를 더 입력하세요.</div>'); if (map) map.showRects([r.areas.bbox], panelPad()); return; }
+    showResults(`<div class="r-head">일부 번호 — 후보 영역 ${r.areas.length}곳</div>`); showCard('');
+    if (map) map.showRects(r.areas, panelPad());
+    return;
+  }
+  showResults(r.results.length ? listHtml(r.results, wide ? '근처에 같은 이름이 없어 전국에서 찾음' : scope ? '지금 보는 곳 20km 안' : '전국')
+    : '<div class="r-head">찾은 곳이 없습니다</div>');
+  showCard('');
+  bindResults(r.results);
+}
+
+function listHtml(results, head) {
+  return `<div class="r-head">${esc(head)}</div><ul>${results.map((x, i) => {
+    const e = x.entry, extra = e[6] ?? {};
+    const label = e[1] === 'course' && extra.course && extra.course !== e[0] ? `${e[0]} — ${extra.course}` : e[0];
+    return `<li><button data-i="${i}"><span class="r-name">${esc(label)}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
+  }).join('')}</ul>`;
+}
+
+function bindResults(results) {
+  $('results').querySelectorAll('button[data-i]').forEach(btn => btn.addEventListener('click', async () => {
+    const e = results[Number(btn.dataset.i)].entry;
+    if (map) { map.clearPins(); map.panTo(e[2], e[3], 4); map.pin(e[2], e[3], e[0]); }
+    if (e[1] === 'course') return courseCard(e);
+    if (e[1] === 'sign' && e[6]?.sign) return signCard(e[6].sign);
+    pointCard(e[2], e[3], e[0]);
+  }));
+  const seq = ++searchSeq;
+  if (map) results.slice(0, 5).forEach(async (x, i) => {
+    const name = await map.regionName(x.entry[2], x.entry[3]);
+    if (seq !== searchSeq) return;   // 그 사이 다른 검색을 했으면 버린다
+    const span = $('results').querySelector(`.rg[data-i="${i}"]`);
+    if (span && name) span.textContent = '· ' + name;
+  });
+}
+
+function buttons() {
+  $('btn-sat').addEventListener('click', e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', on); map?.setSatellite(on);
+  });
+  $('btn-gps').addEventListener('click', e => {
+    const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', on);
+    if (!on) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; map?.clearMe(); return; }
+    gpsWatch = navigator.geolocation.watchPosition(
+      pos => { const { latitude: la, longitude: lo } = pos.coords; map?.setMe(la, lo); map?.panTo(la, lo); },
+      err => { showCard(`<h2>내 위치</h2><p>위치를 받지 못했습니다: ${esc(err.message)}</p>`); btn.setAttribute('aria-pressed', false); },
+      { enableHighAccuracy: true, maximumAge: 5000 });
+  });
+  $('btn-vw').addEventListener('click', e => {
+    if (!VWORLD_PROXY) { showCard('<h2>브이월드 층</h2><p>브이월드 중계 서버 주소가 아직 없습니다 (web/js/config.js).</p>'); return; }
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', on); map?.setVworld(on ? VWORLD_PROXY : '', VWORLD_LAYER);
+  });
+  $('search').addEventListener('submit', e => { e.preventDefault(); runSearch($('q').value); });
+  $('card').addEventListener('click', e => { if (e.target.closest('.close')) showCard(''); });
+  addEventListener('online', band); addEventListener('offline', band);
+}
+
+async function main() {
+  buttons(); panel(); band();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 지도를 먼저 띄우고, 큰 검색 색인은 뒤에서 받는다.
+  indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
+  manifest = await fetch('data/manifest.json').then(r => r.json());
+  tileSet = new Set(manifest.tiles);
+  try {
+    map = await createMap($('map'), { key: KAKAO_JS_KEY, center: START, level: START.level });
+  } catch (err) {
+    $('map-msg').hidden = false;
+    $('map-msg').textContent = `${err.message}. 검색과 국가지점번호 계산은 지도 없이도 됩니다.`;
+    return;
+  }
+  map.onIdle(refresh);
+  map.onClick((lat, lon) => pointCard(lat, lon));
+  refresh();
+}
+
+main();
