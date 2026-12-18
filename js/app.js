@@ -9,7 +9,7 @@ import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message, cardText } from './share.js';
-import { askLink, askText, cleanPhone } from './ask.js';
+import { askLink, askText, cleanPhone, smsHref } from './ask.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { watchNight } from './night.js';
@@ -100,23 +100,35 @@ async function sharePlace(row, link) {
   await sendText(text, t => { row.textContent = t; });
 }
 
-// 구조대상자에게 위치를 묻는 문자. 답장 받을 번호는 이 기기에만 기억한다.
+// 구조대상자에게 위치를 묻는 문자. 내 번호는 이 기기에만 기억하고, 구조대상자 번호는 어디에도 남기지 않는다.
 function askCard() {
   cardSeq++;
   showCard(`<h2>구조대상자에게 위치 요청</h2>
+    <label class="ask-phone">구조대상자 번호
+      <input id="ask-to" type="tel" inputmode="tel" autocomplete="off" placeholder="010-0000-0000"></label>
+    <span class="tag warn" id="ask-to-bad" hidden>번호를 다시 확인하세요</span>
     <label class="ask-phone">답장 받을 내 번호 <small>(안 적어도 됩니다)</small>
       <input id="ask-phone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="${esc(saved('sanak-ask-phone') ?? '')}"></label>
     <span class="tag warn" id="ask-bad" hidden>번호를 다시 확인하세요</span>
     <p class="ask-head">보낼 내용</p><pre class="preview" id="ask-text"></pre>
     <button class="ask-send" type="button">요청 문자 보내기</button><span class="share-msg" role="status"></span>`);
-  const input = $('ask-phone'), phone = () => cleanPhone(input.value);
+  const input = $('ask-phone'), phone = () => cleanPhone(input.value), to = $('ask-to');
+  const say = t => { $('card').querySelector('.share-msg').textContent = t; };
+  to.addEventListener('input', () => { $('ask-to-bad').hidden = !to.value.trim() || !!cleanPhone(to.value); });
   const text = () => askText(askLink(location.href, phone()));
   const show = () => { $('ask-text').textContent = text(); $('ask-bad').hidden = !input.value.trim() || !!phone(); };
   input.addEventListener('input', show); show();
   $('card').querySelector('.ask-send').addEventListener('click', () => {
+    if (!$('ask-to-bad').hidden) { to.focus(); return; }
     if (!$('ask-bad').hidden) { input.focus(); return; }
     keep('sanak-ask-phone', input.value.trim());
-    sendText(text(), t => { $('card').querySelector('.share-msg').textContent = t; });
+    // 휴대폰에서 번호를 적었으면 받는 사람과 내용이 채워진 문자 창을 연다.
+    if (cleanPhone(to.value) && matchMedia('(pointer: coarse)').matches) {
+      say('문자 창이 열리면 보내기만 누르세요.');
+      location.href = smsHref(cleanPhone(to.value), text(), navigator.userAgent);
+      return;
+    }
+    sendText(text(), say);
   });
 }
 
