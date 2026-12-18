@@ -11,7 +11,7 @@ body{display:flex;flex-direction:column}
 .band{background:var(--amber-bg);color:var(--amber);padding:6px 12px;font-weight:700;font-size:14px;border-bottom:1px solid #ecd28f}
 main{flex:1;position:relative;min-height:0}
 .map{position:absolute;inset:0;background:#e9edf2}
-.map-msg{position:absolute;top:40%;left:0;right:0;text-align:center;color:var(--ink-2);padding:0 20px;z-index:2}
+.simple-map{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(15,39,71,.88);color:#fff;
   padding:6px 12px;border-radius:16px;font-size:13px;z-index:5;margin:0}
 .fabs{position:absolute;right:10px;top:50px;display:flex;flex-direction:column;gap:8px;z-index:5}
@@ -26,7 +26,6 @@ main{flex:1;position:relative;min-height:0}
 @media (min-width:1024px){
   .panel{top:0;bottom:0;right:auto;width:380px;max-height:none;border-radius:0;box-shadow:2px 0 8px rgba(0,0,0,.12)}
   .panel.empty{display:none}
-  .map-msg{left:380px}
 }
 #results ul{list-style:none;margin:0;padding:0}
 #results li button{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 14px;font-size:15px;color:var(--ink)}

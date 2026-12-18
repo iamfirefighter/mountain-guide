@@ -4,6 +4,7 @@ import { search } from './search.js';
 import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
 import { createMap } from './map.js';
+import { createSimpleMap } from './simple-map.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -23,6 +24,7 @@ function srcLine(src, kind) {
 function band() {
   const msgs = [];
   if (!navigator.onLine || offlineTiles) msgs.push('신호 없음 — 저장된 자료로 표시 중');
+  else if (map?.simple) msgs.push('카카오 지도를 불러오지 못해 등산로만 표시 중 — 새로 고치면 다시 시도합니다');
   if (missingTiles) msgs.push('이 지역은 아직 저장되지 않았습니다');
   $('band').hidden = !msgs.length;
   $('band').textContent = msgs.join(' · ');
@@ -124,6 +126,7 @@ async function courseCard(entry) {
 async function refresh() {
   if (!map) return;
   const lvl = map.level();
+  try { localStorage.setItem('sanak-view', JSON.stringify({ ...map.center(), level: lvl })); } catch { /* 저장 못 해도 동작에는 지장 없음 */ }
   $('hint').hidden = lvl <= TILE_MAX_LEVEL;
   if (lvl > TILE_MAX_LEVEL) { map.setTrails([], trailCard); map.setPoints([], placeCard); return; }
   const b = map.bounds();
@@ -221,6 +224,15 @@ function buttons() {
   addEventListener('online', band); addEventListener('offline', band);
 }
 
+// 마지막으로 보던 곳에서 다시 연다. 신호가 없을 때 저장된 지역이 바로 보이게 하려는 것.
+function lastView() {
+  try {
+    const s = JSON.parse(localStorage.getItem('sanak-view'));
+    if ([s.lat, s.lon, s.level].every(Number.isFinite)) return s;
+  } catch { /* 없거나 깨졌으면 처음 위치 */ }
+  return START;
+}
+
 async function main() {
   buttons(); panel(); band();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -228,12 +240,15 @@ async function main() {
   indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
   manifest = await fetch('data/manifest.json').then(r => r.json());
   tileSet = new Set(manifest.tiles);
+  const at = lastView();
   try {
-    map = await createMap($('map'), { key: KAKAO_JS_KEY, center: START, level: START.level });
+    if (!navigator.onLine) throw new Error('신호 없음');
+    map = await createMap($('map'), { key: KAKAO_JS_KEY, center: at, level: at.level });
   } catch (err) {
-    $('map-msg').hidden = false;
-    $('map-msg').textContent = `${err.message}. 검색과 국가지점번호 계산은 지도 없이도 됩니다.`;
-    return;
+    console.warn(err.message);
+    map = createSimpleMap($('map'), { center: at, level: at.level });
+    $('btn-sat').hidden = $('btn-vw').hidden = true;   // 인터넷이 있어야 하는 기능
+    band();
   }
   map.onIdle(refresh);
   map.onClick((lat, lon) => pointCard(lat, lon));

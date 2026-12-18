@@ -7,7 +7,8 @@ function loadSdk(key) {
     if (!key) { reject(new Error('카카오 JavaScript 키가 없습니다 (web/js/config.js)')); return; }
     const s = document.createElement('script');
     s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&libraries=services&autoload=false`;
-    s.onload = () => kakao.maps.load(resolve);
+    const late = setTimeout(() => reject(new Error('카카오 지도가 늦어집니다')), 10000);   // 신호가 약하면 계속 기다리지 않는다
+    s.onload = () => kakao.maps.load(() => { clearTimeout(late); resolve(); });
     s.onerror = () => reject(new Error('카카오 지도를 불러오지 못했습니다 (인터넷 연결 또는 키 도메인 확인)'));
     document.head.appendChild(s);
   });
