@@ -208,13 +208,14 @@ export function createSimpleMap(el, { center, level }) {
     setPoints(list, cb) { points = list; onPoint = cb; draw(); },
     showRects(list, pad = {}) {
       rects = list;
-      if (list.length) {
-        const r = { south: Math.min(...list.map(a => a.south)), north: Math.max(...list.map(a => a.north)),
-          west: Math.min(...list.map(a => a.west)), east: Math.max(...list.map(a => a.east)) };
-        const left = pad.left ?? 0, bottom = pad.bottom ?? 0;
-        v = { ...v, lat: (r.south + r.north) / 2, lon: (r.west + r.east) / 2, level: fitLevel(r, v.w - left - 60, v.h - bottom - 60) };
-        v = { ...v, ...toLatLon(v, v.w / 2 - left / 2, v.h / 2 + bottom / 2) };
-      }
+      if (list.length) this.fit(list.flatMap(a => [[a.south, a.west], [a.north, a.east]]), pad); else moved();
+    },
+    fit(points, pad = {}) {
+      const lats = points.map(p => p[0]), lons = points.map(p => p[1]);
+      const r = { south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lons), east: Math.max(...lons) };
+      const left = pad.left ?? 0, bottom = pad.bottom ?? 0;
+      v = { ...v, lat: (r.south + r.north) / 2, lon: (r.west + r.east) / 2, level: fitLevel(r, v.w - left - 160, v.h - bottom - 60) };
+      v = { ...v, ...toLatLon(v, v.w / 2 - left / 2, v.h / 2 + bottom / 2) };
       moved();
     },
     pin(lat, lon, text) { pins.push({ lat, lon, label: text }); draw(); },
@@ -222,6 +223,6 @@ export function createSimpleMap(el, { center, level }) {
     setMe(lat, lon) { me = { lat, lon }; draw(); },
     clearMe() { me = null; draw(); },
     setSatellite() {}, setVworld() {},            // 인터넷이 있어야 하는 기능
-    regionName: async () => '', geocode: async () => null,
+    regionName: async () => '', geocode: async () => null, parking: async () => null,
   };
 }

@@ -9,6 +9,7 @@ import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
 import { makeLink, parseLink, message } from './share.js';
+import { away, nearest, doubt, label } from './rescue.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -20,6 +21,7 @@ const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geums
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
+let helis = [], helisReady = null, lastPark = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -74,6 +76,40 @@ async function sharePlace(row) {
   catch { say(''); prompt('아래 내용을 복사해서 보내세요', text.replace(/\n/g, ' ')); }
 }
 
+// 카드 아래 '가까운 헬기장·입구·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
+const nearBox = '<div class="near" id="near"></div>';
+async function fillNear(lat, lon) {
+  const seq = cardSeq;
+  await helisReady;
+  const pads = nearest(helis, lat, lon, 2, 30).map(r => ({ ...r, kind: '헬기장', mtn: r.row[3] }));
+  const gates = Object.values(await nearbyTiles(lat, lon)).flatMap(t => t.points).filter(p => p.kind === 'entrance')
+    .map(p => [p.name, p.lat, p.lon, p.mtn]);
+  const gate = nearest(gates, lat, lon, 1, 30).map(r => ({ ...r, kind: '입구', mtn: r.row[3] }));
+  const draw = park => {
+    const el = $('near');
+    if (seq !== cardSeq || !el) return;
+    const list = [...pads, ...gate, ...park];
+    el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<button type="button" data-n="${i}">
+      <b>${r.kind}</b><span>${esc(label(r.row[0], r.mtn))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>`).join('')}
+      ${pads.length ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
+      <p>헬기장은 대부분 2016년 자료입니다. 지금 내릴 수 있는지는 항공대에 확인하세요.</p>`;
+    el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      const r = list[Number(b.dataset.n)];
+      if (!map) return;
+      map.clearPins(); map.pin(lat, lon, '여기'); map.pin(r.row[1], r.row[2], `${r.kind} ${r.text}`);
+      map.fit([[lat, lon], [r.row[1], r.row[2]]], panelPad());
+    }));
+  };
+  draw([]);
+  // 걸어가며 자꾸 새로 그릴 때 카카오에 매번 묻지 않도록 300m 안에서는 앞의 답을 쓴다.
+  if (!lastPark || away(lat, lon, lastPark.lat, lastPark.lon).m > 300) {
+    const row = navigator.onLine && map ? await map.parking(lat, lon) : null;
+    lastPark = row && { lat, lon, row };
+  }
+  const p = lastPark?.row;
+  if (p) draw([{ row: p, kind: '주차장', ...away(lat, lon, p[1], p[2]) }]);
+}
+
 // 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
 function openLink() {
   const p = parseLink(location.hash);
@@ -98,13 +134,14 @@ async function nearbyTiles(lat, lon) {
 async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   const seq = ++cardSeq;
   const body = trail => `<h2>${esc(title)}</h2>${note}<dl>${nppnRow(lat, lon)}${coordRows(lat, lon)}
-    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>${shareRow(lat, lon, title)}`;
+    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>${shareRow(lat, lon, title)}${nearBox}`;
   showCard(body('불러오는 중…'));
   const near = nearestTrail(await nearbyTiles(lat, lon), lat, lon);
   if (seq !== cardSeq) return;
   const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${Math.round(near.distM)}m) · ${srcLine(near.trail.src, 'trail')}`
     : '근처 자료 없음';
   showCard(body(text));
+  fillNear(lat, lon);
 }
 
 function trailCard(t) {
@@ -133,7 +170,8 @@ function signCard(p) {
     ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
     ${nppnRow(p.lat, p.lon)}${src}${coordRows(p.lat, p.lon)}
     ${p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}`);
+    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}${nearBox}`);
+  fillNear(p.lat, p.lon);
 }
 
 // 자리를 모르는 봉우리: 틀린 자리를 찍지 않고 코스 범위만 네모로 보여 준다.
@@ -154,7 +192,8 @@ function placeCard(p) {
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
     ${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}${nearBox}`);
+  fillNear(p.lat, p.lon);
 }
 
 async function courseCard(entry) {
@@ -323,6 +362,7 @@ async function main() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // 지도를 먼저 띄우고, 큰 검색 색인은 뒤에서 받는다.
   indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
+  helisReady = fetch('data/heli.json').then(r => r.json()).then(h => { helis = h; }).catch(() => {});
   manifest = await fetch('data/manifest.json').then(r => r.json());
   tileSet = new Set(manifest.tiles);
   const at = lastView();

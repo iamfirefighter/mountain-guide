@@ -80,11 +80,18 @@ export async function createMap(el, { key, center, level }) {
         rects.push(new K.Rectangle({ map, bounds: new K.LatLngBounds(ll(r.south, r.west), ll(r.north, r.east)),
           strokeWeight: 2, strokeColor: '#bb2d22', strokeOpacity: 0.9, fillColor: '#bb2d22', fillOpacity: 0.12 }));
       }
-      if (list.length) {
-        const b = new K.LatLngBounds();
-        for (const r of list) { b.extend(ll(r.south, r.west)); b.extend(ll(r.north, r.east)); }
-        map.setBounds(b, 30, 30, 30 + (pad.bottom ?? 0), 30 + (pad.left ?? 0));
-      }
+      if (list.length) this.fit(list.flatMap(r => [[r.south, r.west], [r.north, r.east]]), pad);
+    },
+    fit(points, pad = {}) {
+      const b = new K.LatLngBounds();
+      for (const [lat, lon] of points) b.extend(ll(lat, lon));
+      map.setBounds(b, 40, 80, 30 + (pad.bottom ?? 0), 80 + (pad.left ?? 0));   // 이름표와 오른쪽 버튼 자리
+    },
+    // 가장 가까운 주차장(카카오 장소) → [이름, 위도, 경도] 또는 null
+    parking(lat, lon) {
+      return new Promise(res => new K.services.Places().categorySearch('PK6', (r, st) =>
+        res(st === K.services.Status.OK && r[0] ? [r[0].place_name, Number(r[0].y), Number(r[0].x)] : null),
+      { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
     pin(lat, lon, label) { pins.push(overlay(lat, lon, 'mark', label, null, 6)); },
     clearPins() { clear(pins); clear(rects); },
