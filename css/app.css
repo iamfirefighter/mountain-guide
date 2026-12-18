@@ -24,17 +24,19 @@ main{flex:1;position:relative;min-height:0}
   padding:6px 12px;border-radius:16px;font-size:13px;z-index:5;margin:0}
 .bar{flex:none;background:var(--head);padding-bottom:env(safe-area-inset-bottom)}
 .bar>div{display:flex;gap:12px;max-width:560px;margin:0 auto;padding:10px 12px}
-.bar button,.tools button{border:1px solid transparent;border-radius:10px;padding:0;color:#fff;font-weight:700;font-family:inherit;
+:is(.bar button,.tools button,.tools a){border:1px solid transparent;border-radius:10px;padding:0;color:#fff;font-weight:700;font-family:inherit;
   display:flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
+.tools a{text-decoration:none}
 .bar button{flex:1;min-width:0;height:58px;gap:9px;font-size:18px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.45)}
 .tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:10px;z-index:5}
-.tools button{width:60px;height:60px;flex-direction:column;gap:2px;font-size:13px;background:var(--head);border-color:rgba(255,255,255,.7)}
+:is(.tools button,.tools a){width:60px;height:60px;flex-direction:column;gap:2px;font-size:13px;background:var(--head);border-color:rgba(255,255,255,.7)}
 .bar svg,.tools svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .bar button[aria-pressed=true],.tools button[aria-pressed=true]{background:var(--on);color:var(--on-ink);border-color:var(--head)}
 .bar button.ask{background:var(--ask);color:var(--on-ask);border-color:var(--ask)}
 .tools button[hidden]{display:none}
+@media(max-height:680px){.tools{gap:6px}:is(.tools button,.tools a){height:52px}}
 .tools .some-off:not([aria-pressed=true]){color:#ffc46b}
-:is(.bar,.tools,.panel,.legend) button:focus-visible{outline:3px solid #ffb648;outline-offset:-3px}
+:is(:is(.bar,.tools,.panel,.legend) button,.tools a):focus-visible{outline:3px solid #ffb648;outline-offset:-3px}
 .panel{position:absolute;left:0;right:0;bottom:0;max-height:54%;overflow:auto;background:var(--paper);z-index:6;
   border-top:4px solid var(--head)}
 .night .panel{border-top-color:var(--act)}
