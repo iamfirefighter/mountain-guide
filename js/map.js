@@ -30,12 +30,12 @@ export async function createMap(el, { key, center, level }) {
   const ll = (lat, lon) => new K.LatLng(lat, lon);
   const clear = arr => { for (const o of arr) o.setMap(null); arr.length = 0; };
 
-  function overlay(lat, lon, cls, text, onClick, z = 3) {
+  function overlay(lat, lon, cls, text, onClick, z = 3, yAnchor = 0.5) {
     const div = document.createElement('div');
     div.className = 'sym ' + cls;
     if (text) div.textContent = text;
     if (onClick) div.addEventListener('click', e => { e.stopPropagation(); onClick(); });
-    const o = new K.CustomOverlay({ position: ll(lat, lon), content: div, xAnchor: 0.5, yAnchor: 0.5, zIndex: z, clickable: true });
+    const o = new K.CustomOverlay({ position: ll(lat, lon), content: div, xAnchor: 0.5, yAnchor, zIndex: z, clickable: true });
     o.setMap(map);
     return o;
   }
@@ -49,7 +49,12 @@ export async function createMap(el, { key, center, level }) {
     },
     onIdle(cb) { K.event.addListener(map, 'idle', cb); },
     onClick(cb) { K.event.addListener(map, 'click', e => cb(e.latLng.getLat(), e.latLng.getLng())); },
-    panTo(lat, lon, lvl) { if (lvl) map.setLevel(lvl); map.panTo(ll(lat, lon)); },
+    // 카드가 가린 만큼(pad) 비켜서, 그 자리가 보이는 곳 한가운데에 오게 한다.
+    panTo(lat, lon, lvl, { left = 0, bottom = 0 } = {}) {
+      if (lvl) map.setLevel(lvl);
+      const w = el.clientWidth, h = el.clientHeight, a = this.at(w / 2, h / 2), b = this.at((w + left) / 2, (h - bottom) / 2);
+      map.panTo(ll(lat + a.lat - b.lat, lon + a.lon - b.lon));
+    },
     setTrails(trails, onClick) {
       clear(lines);
       for (const t of trails) {
@@ -100,7 +105,13 @@ export async function createMap(el, { key, center, level }) {
         res(st === K.services.Status.OK && r[0] ? [r[0].place_name, Number(r[0].y), Number(r[0].x)] : null),
       { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
-    pin(lat, lon, label) { pins.push(overlay(lat, lon, 'mark', label, null, 6)); },
+    // 정확한 자리에는 과녁 점을, 이름표는 그 위에 띄운다.
+    pin(lat, lon, label) { pins.push(overlay(lat, lon, 'here', '', null, 10), overlay(lat, lon, 'mark', label, null, 11, 1.8)); },
+    // 찍은 자리에서 등산로의 가장 가까운 자리까지 잇는 선. 고른 길과 함께 지워진다.
+    link(from, to) {
+      picked.push(new K.Polyline({ map, path: [ll(...from), ll(...to)], strokeWeight: 3, strokeColor: '#14213a', strokeOpacity: 0.9, strokeStyle: 'shortdash', zIndex: 10 }),
+        overlay(...to, 'foot', '', null, 9));
+    },
     clearPins() { clear(pins); clear(rects); },
     setMe(lat, lon) { if (me) me.setMap(null); me = overlay(lat, lon, 'me', '', null, 7); },
     clearMe() { if (me) me.setMap(null); me = null; },

@@ -51,7 +51,7 @@ export function nearestTrail(data, lat, lon) {
         const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
         const s = L2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2));
         const d = Math.hypot(ax + s * dx, ay + s * dy);
-        if (!best || d < best.distM) best = { trail: t, distM: d };
+        if (!best || d < best.distM) best = { trail: t, distM: d, lat: lat + (ay + s * dy) / M, lon: lon + (ax + s * dx) / (M * k) };
       }
     }
   }

@@ -8,7 +8,7 @@ import { createSimpleMap } from './simple-map.js';
 import { follow, altText } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, filter, hazard } from './layers.js';
-import { makeLink, parseLink, message } from './share.js';
+import { makeLink, parseLink, message, cardText } from './share.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { away, nearest, doubt, label } from './rescue.js';
@@ -50,6 +50,9 @@ function panelPad() {
   return innerWidth >= 1024 ? { left: el.offsetWidth } : { bottom: el.offsetHeight };
 }
 
+// 카드를 띄운 뒤에 부른다. 그래야 카드에 가리지 않는 한가운데로 간다.
+const go = (lat, lon, lvl) => map?.panTo(lat, lon, lvl, panelPad());
+
 function panel() { $('panel').classList.toggle('empty', !$('results').innerHTML && !$('card').innerHTML); }
 function showCard(html) { map?.pickTrails([]); $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
 function showResults(html) { $('results').innerHTML = html; panel(); }
@@ -66,11 +69,25 @@ function coordRows(lat, lon) {
 // 카드 아래 '위치 보내기'. 누르면 휴대폰은 공유 창(문자·카톡), PC는 복사.
 function shareRow(lat, lon, name) {
   shareAt = { lat, lon, name };
-  return '<button class="share" type="button">위치 보내기</button><span class="share-msg" role="status"></span>';
+  return '<button class="share" type="button">위치 보내기</button><span class="share-msg" role="status"></span><pre class="preview" hidden></pre><button class="share-link" type="button">지도 링크로 보내기</button>';
 }
-async function sharePlace(row) {
-  const { lat, lon, name } = shareAt, text = message(name, spaced(encode(lat, lon)), makeLink(location.href, lat, lon, name));
+// 화면의 카드에서 보낼 내용을 읽는다. 출처와 화면용 표시(data-skip)는 뺀다.
+function readCard() {
+  const card = $('card').querySelector('.card').cloneNode(true);
+  card.querySelectorAll('[data-skip]').forEach(x => x.remove());
+  const say = el => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+  return {
+    title: say(card.querySelector('h2')),
+    tags: [...card.querySelectorAll('.card > .tag')].map(say),
+    rows: [...card.querySelectorAll('dt')].map(dt => [say(dt), say(dt.nextElementSibling)]).filter(r => r[0] !== '출처'),
+  };
+}
+async function sharePlace(row, link) {
+  const { lat, lon, name } = shareAt;
+  const text = link ? message(name, spaced(encode(lat, lon)), makeLink(location.href, lat, lon, name)) : cardText(readCard());
   const say = t => { row.textContent = t; };
+  const pre = $('card').querySelector('.preview');
+  pre.textContent = text; pre.hidden = false;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -80,7 +97,6 @@ async function sharePlace(row) {
 
 // 카드 아래 '가까운 헬기장·입구·주차장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
 const nearBox = '<div class="near wait" id="near">가까운 헬기장·입구·주차장을 찾는 중…</div>';
-const more = (lat, lon, rows = '') => `<details class="more"><summary>좌표 더 보기</summary><dl>${coordRows(lat, lon)}${rows}</dl></details>`;
 async function fillNear(lat, lon) {
   const seq = cardSeq;
   await helisReady;
@@ -120,9 +136,10 @@ function openLink() {
   const p = parseLink(location.hash);
   if (!p) return false;
   const name = p.name || '받은 위치';
-  map.clearPins(); map.panTo(p.lat, p.lon, 4); map.pin(p.lat, p.lon, name);
+  map.clearPins(); map.pin(p.lat, p.lon, name);
   showResults('');
-  pointCard(p.lat, p.lon, name, '<span class="tag info">링크로 받은 위치</span>');
+  pointCard(p.lat, p.lon, name, '<span class="tag info" data-skip>링크로 받은 위치</span>');
+  go(p.lat, p.lon, 4);
   return true;
 }
 
@@ -142,14 +159,14 @@ const paint = (t, tiles) => map?.pickTrails(sameRoute(t, Object.values(tiles).fl
 async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   const seq = ++cardSeq;
   const body = trail => `<h2>${esc(title)}</h2>${note}<dl><dt>가까운 등산로</dt><dd>${trail}</dd></dl>${nearBox}
-    <dl>${nppnRow(lat, lon)}</dl>${shareRow(lat, lon, title)}${more(lat, lon)}`;
+    <dl>${nppnRow(lat, lon)}${coordRows(lat, lon)}</dl>${shareRow(lat, lon, title)}`;
   showCard(body('불러오는 중…'));
   const around = await nearbyTiles(lat, lon), near = nearestTrail(around, lat, lon);
   if (seq !== cardSeq) return;
-  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${Math.round(near.distM)}m) <i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}`
+  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${near.distM < 15 ? '길 바로 옆' : `${away(lat, lon, near.lat, near.lon).text}에 길`}) <span data-skip><i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}</span>`
     : '근처 자료 없음';
   showCard(body(text));
-  if (near) paint(near.trail, around);
+  if (near) { paint(near.trail, around); if (near.distM > 5) map?.link([lat, lon], [near.lat, near.lon]); }
   fillNear(lat, lon);
 }
 
@@ -179,8 +196,9 @@ function signCard(p) {
   showCard(`<h2>${esc(p.no || '번호 없음')}</h2>${tags.join('')}<dl>
     <dt>위치명</dt><dd>${esc(p.name)}</dd>
     ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${src}</dl>
-    ${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}${more(p.lat, p.lon, p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : '')}`);
+    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${src}${coordRows(p.lat, p.lon)}
+    ${p.orig_lat ? `<dt data-skip>원래 좌표</dt><dd data-skip>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}</dl>
+    ${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -201,7 +219,7 @@ function placeCard(p) {
   showCard(`<h2>${esc(p.name || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}${more(p.lat, p.lon)}`);
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -270,13 +288,13 @@ async function runSearch(text) {
     const note = wrong.length ? `<span class="tag warn">이 번호는 표지판 ${esc(wrong.map(x => x.entry[0]).join(', '))}에 잘못 적힌 번호입니다.
       실제 표지판 위치는 목록에서 고르세요.</span>` : '';
     if (map) {
-      map.panTo(r.point.lat, r.point.lon, 4);
       map.pin(r.point.lat, r.point.lon, r.type === 'nppn' ? r.code : '좌표');
       for (const x of wrong) map.pin(x.entry[2], x.entry[3], `표지판 ${x.entry[0]} 실제 위치`);
     }
     pointCard(r.point.lat, r.point.lon, r.type === 'nppn' ? `국가지점번호 ${r.code}` : '입력한 좌표', note);
     showResults(wrong.length ? listHtml(wrong, '이 번호가 적힌 표지판(번호가 실제 위치와 다름)') : '');
     bindResults(wrong);
+    go(r.point.lat, r.point.lon, 4);
     return;
   }
   if (r.type === 'nppn_partial') {
@@ -304,10 +322,11 @@ function bindResults(results) {
     const e = results[Number(btn.dataset.i)].entry;
     $('panel').scrollTop = 0;   // 카드는 목록 위에 있다
     if (e[6]?.unknown) { map?.clearPins(); return unknownCard(e); }
-    if (map) { map.clearPins(); map.panTo(e[2], e[3], 4); map.pin(e[2], e[3], e[0]); }
-    if (e[1] === 'course') return courseCard(e);
-    if (e[1] === 'sign' && e[6]?.sign) return signCard(e[6].sign);
-    pointCard(e[2], e[3], e[0]);
+    if (map) { map.clearPins(); map.pin(e[2], e[3], e[0]); }
+    if (e[1] === 'course') courseCard(e);
+    else if (e[1] === 'sign' && e[6]?.sign) signCard(e[6].sign);
+    else pointCard(e[2], e[3], e[0]);
+    go(e[2], e[3], 4);
   }));
   const seq = ++searchSeq;
   if (map) results.slice(0, 5).forEach(async (x, i) => {
@@ -330,11 +349,14 @@ function buttons() {
     let at = null;
     stopGps = follow(navigator.geolocation, {
       async onFix({ lat, lon, acc, alt, first }) {
-        map?.setMe(lat, lon); map?.panTo(lat, lon);
+        map?.setMe(lat, lon);
+        let card = null;
         const showAlt = () => { const el = $('gps-alt'); if (el) el.textContent = altText(alt); };
         // 내 위치 카드가 떠 있는 동안 20m 넘게 움직이면 좌표도 새로 적는다.
         const moved = first || ($('gps-alt') && Math.hypot(lat - at.lat, (lon - at.lon) * 0.8) * 111320 > 20);
-        if (moved) { at = { lat, lon }; await pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`, `<span class="tag info" id="gps-alt">${altText(alt)}</span>`); }
+        if (moved) { at = { lat, lon }; card = pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`, `<span class="tag info" id="gps-alt">${altText(alt)}</span>`); }
+        go(lat, lon);
+        await card;
         showAlt();
       },
       onStatus(text, stopped) {
@@ -352,7 +374,8 @@ function buttons() {
   $('search').addEventListener('submit', e => { e.preventDefault(); runSearch($('q').value); });
   $('card').addEventListener('click', e => {
     if (e.target.closest('.close')) showCard('');
-    if (e.target.closest('.share')) sharePlace($('card').querySelector('.share-msg'));
+    const send = e.target.closest('.share, .share-link');
+    if (send) sharePlace($('card').querySelector('.share-msg'), send.matches('.share-link'));
   });
   addEventListener('hashchange', () => { if (map) openLink(); });
   addEventListener('online', band); addEventListener('offline', band);
@@ -368,8 +391,7 @@ function markPlace(cx, cy) {
   // 찍은 자리가 카드에 가려지면 보이는 곳으로 옮긴다.
   const pad = panelPad(), left = pad.left ?? 0, bottom = pad.bottom ?? 0;
   if (y > r.height - bottom - 50 || x < left + 50) {
-    const c = map.at(r.width / 2 + (x < left + 50 ? x - (left + r.width) / 2 : 0), r.height / 2 + (bottom ? y - (r.height - bottom) / 2 : 0));
-    map.panTo(c.lat, c.lon);
+    go(at.lat, at.lon);
   }
 }
 

@@ -44,7 +44,7 @@ main{flex:1;position:relative;min-height:0}
 .tag.ok{background:var(--green-bg);color:var(--green)}
 .close{float:right;border:0;background:none;font-size:20px;color:var(--muted)}
 .big{font-size:20px;font-weight:800;letter-spacing:1px}
-.sym{font:700 13px/1 sans-serif;transform:translate(-50%,-50%);cursor:pointer;text-shadow:0 0 2px #fff,0 0 2px #fff}
+.sym{font:700 13px/1 sans-serif;cursor:pointer;text-shadow:0 0 2px #fff,0 0 2px #fff}
 .sym.peak{color:#7a3e00;font-size:14px}
 .sym.sign{width:11px;height:11px;border-radius:50%;background:var(--blue);border:2px solid #fff}
 .sym.sign.nocall{border-color:var(--red)}
@@ -85,8 +85,11 @@ main{flex:1;position:relative;min-height:0}
 .near.wait{min-height:270px;color:var(--muted);font-size:13px}
 .near .none{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line);color:var(--muted)}
 .near+dl{margin-top:10px}
-.more{margin-top:10px}
-.more summary{min-height:36px;line-height:36px;color:var(--blue);font-weight:700;cursor:pointer}
 .picked{font-style:normal;font-weight:700;color:#e6007e}
 .hold-hint{top:auto;bottom:24px;white-space:nowrap}
 .map{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.share-link{min-height:44px;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--blue);font-size:14px}
+.sym.here{width:20px;height:20px;border-radius:50%;border:3px solid var(--red);background:radial-gradient(circle,var(--red) 0 3px,rgba(255,255,255,.65) 4px);box-shadow:0 0 0 2px #fff;pointer-events:none}
+.sym.mark{text-shadow:none;pointer-events:none}
+.sym.foot{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #e6007e;pointer-events:none}
+.preview{margin:8px 0 0;padding:10px;background:var(--soft);border-radius:8px;font:13px/1.5 inherit;font-family:inherit;white-space:pre-wrap}

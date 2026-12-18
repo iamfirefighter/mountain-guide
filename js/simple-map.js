@@ -70,7 +70,7 @@ export function createSimpleMap(el, { center, level }) {
   el.appendChild(cv);
   const g = cv.getContext('2d');
   let v = { lat: center.lat, lon: center.lon, level, w: 1, h: 1 };
-  let trails = [], points = [], rects = [], pins = [], picked = [], me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
+  let trails = [], points = [], rects = [], pins = [], picked = [], foot = null, me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
   let frame = 0, idle = 0, dpr = 0;
 
   const draw = () => { if (!frame) frame = requestAnimationFrame(paint); };
@@ -130,6 +130,11 @@ export function createSimpleMap(el, { center, level }) {
       const [x0, y0] = toScreen(v, r.north, r.west), [x1, y1] = toScreen(v, r.south, r.east);
       g.fillStyle = 'rgba(187,45,34,.12)'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
       g.strokeStyle = '#bb2d22'; g.lineWidth = 2; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
+    if (foot) {
+      const [x0, y0] = toScreen(v, ...foot.from), [x1, y1] = toScreen(v, ...foot.to);
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.setLineDash([6, 4]); g.strokeStyle = '#14213a'; g.lineWidth = 3; g.stroke(); g.setLineDash([]);
+      dot(x1, y1, 5, '#fff', PICKED);
     }
     const seen = [];
     for (const p of points) {
@@ -205,9 +210,14 @@ export function createSimpleMap(el, { center, level }) {
     bounds: () => viewBounds(v),
     onIdle(cb) { onIdleCb = cb; },
     onClick(cb) { onMap = cb; },
-    panTo(lat, lon, lvl) { v = { ...v, lat, lon, level: clampLevel(lvl ?? v.level) }; moved(); },
+    panTo(lat, lon, lvl, { left = 0, bottom = 0 } = {}) {
+      v = { ...v, lat, lon, level: clampLevel(lvl ?? v.level) };
+      v = { ...v, ...toLatLon(v, (v.w - left) / 2, (v.h + bottom) / 2) };
+      moved();
+    },
     setTrails(list, cb) { trails = list; onTrail = cb; draw(); },
-    pickTrails(list) { picked = list; draw(); },
+    pickTrails(list) { picked = list; foot = null; draw(); },
+    link(from, to) { foot = { from, to }; draw(); },
     at: (x, y) => toLatLon(v, x, y),
     setPoints(list, cb) { points = list; onPoint = cb; draw(); },
     showRects(list, pad = {}) {
