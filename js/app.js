@@ -6,6 +6,9 @@ import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
 import { follow } from './gps.js';
+import { formats } from './coord.js';
+import { LAYERS, restore, filter } from './layers.js';
+import { makeLink, parseLink, message } from './share.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -13,8 +16,13 @@ const KIND = { peak: '봉우리', trail: '등산로', course: '금산군 코스'
 const SRC = { forest: '산림청', nps: '국립공원공단', nps_scene: '국립공원공단', gpx: '봉우리 GPX', osm: 'OSM', geumsan: '금산군' };
 const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geumsan: 'geumsan' };
 
+// 저장소를 막아 둔 브라우저에서도 앱은 돌아가야 한다.
+function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
+
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
+let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
 
 function srcLine(src, kind) {
   const key = kind === 'sign' && src === 'nps' ? 'nps_sign' : src === 'nps' && kind !== 'trail' ? 'nps_scene' : DATE[src] ?? src;
@@ -42,9 +50,39 @@ function panel() { $('panel').classList.toggle('empty', !$('results').innerHTML 
 function showCard(html) { $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
 function showResults(html) { $('results').innerHTML = html; panel(); }
 
+const spaced = n => n && `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}`;
 function nppnRow(lat, lon) {
-  const n = encode(lat, lon);
-  return `<dt>국가지점번호</dt><dd class="big">${n ? esc(n.slice(0, 2) + ' ' + n.slice(2, 6) + ' ' + n.slice(6)) : '격자 밖'}</dd>`;
+  return `<dt>국가지점번호</dt><dd class="big">${esc(spaced(encode(lat, lon)) || '격자 밖')}</dd>`;
+}
+function coordRows(lat, lon) {
+  const f = formats(lat, lon);
+  return `<dt>위경도</dt><dd>${f.dd}</dd><dt>도분</dt><dd>${f.dm}</dd><dt>도분초</dt><dd>${f.dms}</dd>`;
+}
+
+// 카드 아래 '위치 보내기'. 누르면 휴대폰은 공유 창(문자·카톡), PC는 복사.
+function shareRow(lat, lon, name) {
+  shareAt = { lat, lon, name };
+  return '<button class="share" type="button">위치 보내기</button><span class="share-msg" role="status"></span>';
+}
+async function sharePlace(row) {
+  const { lat, lon, name } = shareAt, text = message(name, spaced(encode(lat, lon)), makeLink(location.href, lat, lon, name));
+  const say = t => { row.textContent = t; };
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); say('복사했습니다. 문자나 카톡에 붙여 넣으세요.'); }
+  catch { say(''); prompt('아래 내용을 복사해서 보내세요', text.replace(/\n/g, ' ')); }
+}
+
+// 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
+function openLink() {
+  const p = parseLink(location.hash);
+  if (!p) return false;
+  const name = p.name || '받은 위치';
+  map.clearPins(); map.panTo(p.lat, p.lon, 4); map.pin(p.lat, p.lon, name);
+  showResults('');
+  pointCard(p.lat, p.lon, name, '<span class="tag info">링크로 받은 위치</span>');
+  return true;
 }
 
 async function nearbyTiles(lat, lon) {
@@ -59,9 +97,8 @@ async function nearbyTiles(lat, lon) {
 // 가장 가까운 등산로는 그 지점 둘레 조각에서만 찾는다(보던 지역의 자료를 쓰지 않는다).
 async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   const seq = ++cardSeq;
-  const body = trail => `<h2>${esc(title)}</h2>${note}<dl>${nppnRow(lat, lon)}
-    <dt>좌표</dt><dd>${lat.toFixed(5)}, ${lon.toFixed(5)}</dd>
-    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>`;
+  const body = trail => `<h2>${esc(title)}</h2>${note}<dl>${nppnRow(lat, lon)}${coordRows(lat, lon)}
+    <dt>가까운 등산로</dt><dd>${trail}</dd></dl>${shareRow(lat, lon, title)}`;
   showCard(body('불러오는 중…'));
   const near = nearestTrail(await nearbyTiles(lat, lon), lat, lon);
   if (seq !== cardSeq) return;
@@ -95,9 +132,9 @@ function signCard(p) {
   showCard(`<h2>${esc(p.no || '번호 없음')}</h2>${tags.join('')}<dl>
     <dt>위치명</dt><dd>${esc(p.name)}</dd>
     ${p.org ? `<dt>관리기관</dt><dd>${esc(p.org)}</dd>` : ''}
-    ${nppnRow(p.lat, p.lon)}${src}
+    ${nppnRow(p.lat, p.lon)}${src}${coordRows(p.lat, p.lon)}
     ${p.orig_lat ? `<dt>원래 좌표</dt><dd>${p.orig_lat}, ${p.orig_lon}</dd>` : ''}
-    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>`);
+    <dt>출처</dt><dd>${srcLine(p.src, 'sign')}</dd></dl>${shareRow(p.lat, p.lon, `표지판 ${p.no || p.name || ''}`.trim())}`);
 }
 
 function placeCard(p) {
@@ -107,9 +144,8 @@ function placeCard(p) {
   showCard(`<h2>${esc(p.name || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
     <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? '입구·주차장' : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
-    ${nppnRow(p.lat, p.lon)}
-    <dt>좌표</dt><dd>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</dd>
-    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}</dd></dl>`);
+    ${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}
+    <dt>출처</dt><dd>${srcLine(p.src, p.kind)}</dd></dl>${shareRow(p.lat, p.lon, p.name || KIND[p.kind] || '지점')}`);
 }
 
 async function courseCard(entry) {
@@ -127,9 +163,9 @@ async function courseCard(entry) {
 async function refresh() {
   if (!map) return;
   const lvl = map.level();
-  try { localStorage.setItem('sanak-view', JSON.stringify({ ...map.center(), level: lvl })); } catch { /* 저장 못 해도 동작에는 지장 없음 */ }
+  keep('sanak-view', JSON.stringify({ ...map.center(), level: lvl }));
   $('hint').hidden = lvl <= TILE_MAX_LEVEL;
-  if (lvl > TILE_MAX_LEVEL) { map.setTrails([], trailCard); map.setPoints([], placeCard); return; }
+  if (lvl > TILE_MAX_LEVEL) { drawn = { trails: [], points: [] }; redraw(); return; }
   const b = map.bounds();
   const keys = (keysForBounds(b.south, b.west, b.north, b.east) ?? []).filter(k => tileSet.has(k));
   const cache = 'caches' in globalThis ? await caches.open('sanak-data') : null;
@@ -140,8 +176,29 @@ async function refresh() {
     for (const tr of t.trails) if (!seen.has(tr.id) && (tr.src !== 'osm' || lvl <= OSM_MAX_LEVEL)) { seen.add(tr.id); trails.push(tr); }
     for (const p of t.points) if (p.kind !== 'spot' || lvl <= 4) points.push(p);
   }
-  map.setTrails(trails, trailCard);
-  map.setPoints(points, placeCard);
+  drawn = { trails, points };
+  redraw();
+}
+
+// 범례에서 켠 것만 그린다.
+function redraw() {
+  map.setTrails(filter(drawn.trails, shown), trailCard);
+  map.setPoints(filter(drawn.points, shown), placeCard);
+}
+
+function legend() {
+  const row = l => `<label><input type="checkbox" data-id="${l.id}"${shown[l.id] ? ' checked' : ''}><i class="lg lg-${l.id}" aria-hidden="true"></i>
+    <span>${esc(l.name)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></label>`;
+  const btn = $('btn-legend'), box = $('legend');
+  const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.textContent = off ? `범례 -${off}` : '범례'; };
+  box.innerHTML = `<div class="lg-head"><b>범례</b><button type="button" data-all>모두 켜기</button></div>${LAYERS.map(row).join('')}`;
+  const apply = () => { keep('sanak-layers', JSON.stringify(shown)); mark(); if (map) redraw(); };
+  box.addEventListener('change', e => { shown[e.target.dataset.id] = e.target.checked; apply(); });
+  box.querySelector('[data-all]').addEventListener('click', () => {
+    box.querySelectorAll('input').forEach(i => { i.checked = true; shown[i.dataset.id] = true; }); apply();
+  });
+  btn.addEventListener('click', () => { box.hidden = !box.hidden; btn.setAttribute('aria-pressed', !box.hidden); });
+  mark();
 }
 
 async function runSearch(text) {
@@ -228,21 +285,25 @@ function buttons() {
     e.currentTarget.setAttribute('aria-pressed', on); map?.setVworld(on ? VWORLD_PROXY : '', VWORLD_LAYER);
   });
   $('search').addEventListener('submit', e => { e.preventDefault(); runSearch($('q').value); });
-  $('card').addEventListener('click', e => { if (e.target.closest('.close')) showCard(''); });
+  $('card').addEventListener('click', e => {
+    if (e.target.closest('.close')) showCard('');
+    if (e.target.closest('.share')) sharePlace($('card').querySelector('.share-msg'));
+  });
+  addEventListener('hashchange', () => { if (map) openLink(); });
   addEventListener('online', band); addEventListener('offline', band);
 }
 
 // 마지막으로 보던 곳에서 다시 연다. 신호가 없을 때 저장된 지역이 바로 보이게 하려는 것.
 function lastView() {
   try {
-    const s = JSON.parse(localStorage.getItem('sanak-view'));
+    const s = JSON.parse(saved('sanak-view'));
     if ([s.lat, s.lon, s.level].every(Number.isFinite)) return s;
   } catch { /* 없거나 깨졌으면 처음 위치 */ }
   return START;
 }
 
 async function main() {
-  buttons(); panel(); band();
+  buttons(); legend(); panel(); band();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // 지도를 먼저 띄우고, 큰 검색 색인은 뒤에서 받는다.
   indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
@@ -260,6 +321,7 @@ async function main() {
   }
   map.onIdle(refresh);
   map.onClick((lat, lon) => pointCard(lat, lon));
+  openLink();
   refresh();
 }
 

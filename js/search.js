@@ -1,20 +1,16 @@
 // 통합 검색: 국가지점번호(전체·일부), 좌표, 지명(잘못 들은 발음 포함).
 import { parseNppn, candidateAreas, decode } from './nppn.js';
 import { similarity } from './korean.js';
+import { parseCoord } from './coord.js';
 
 const MIN_SCORE = 0.6, MAX_RESULTS = 20;
-const inLat = v => v >= 33 && v <= 39, inLon = v => v >= 124 && v <= 132;
 
 export function classify(text) {
   const s = String(text ?? '').trim();
   const p = parseNppn(s);
   if (p) return { type: p.x.includes('?') || p.y.includes('?') ? 'nppn_partial' : 'nppn', parsed: p };
-  const nums = s.match(/-?\d+(?:\.\d+)?/g);
-  if (nums && nums.length === 2 && /^[\s\d.,\-NSEWnsew°]*$/.test(s)) {
-    const [a, b] = nums.map(Number);
-    if (inLat(a) && inLon(b)) return { type: 'coord', lat: a, lon: b };
-    if (inLon(a) && inLat(b)) return { type: 'coord', lat: b, lon: a };
-  }
+  const at = parseCoord(s);
+  if (at) return { type: 'coord', ...at };
   return { type: 'name', text: s };
 }
 
