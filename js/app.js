@@ -12,6 +12,7 @@ import { makeLink, parseLink, message, cardText } from './share.js';
 import { askLink, askText, cleanPhone } from './ask.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
+import { watchNight } from './night.js';
 import { away, nearest, doubt, label, plainWords } from './rescue.js';
 
 const $ = id => document.getElementById(id);
@@ -54,8 +55,9 @@ function panelPad() {
 // 카드를 띄운 뒤에 부른다. 그래야 카드에 가리지 않는 한가운데로 간다.
 const go = (lat, lon, lvl) => map?.panTo(lat, lon, lvl, panelPad());
 
+function closeLegend() { $('legend').hidden = true; $('btn-legend').setAttribute('aria-pressed', false); }
 function panel() { $('panel').classList.toggle('empty', !$('results').innerHTML && !$('card').innerHTML); }
-function showCard(html) { map?.pickTrails([]); $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
+function showCard(html) { if (html) closeLegend(); map?.pickTrails([]); $('card').innerHTML = html ? `<div class="card"><button class="close" aria-label="닫기">×</button>${html}</div>` : ''; panel(); }
 function showResults(html) { $('results').innerHTML = html; panel(); }
 
 const spaced = n => n && `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}`;
@@ -292,8 +294,9 @@ function legend() {
   const row = l => `<label><input type="checkbox" data-id="${l.id}"${shown[l.id] ? ' checked' : ''}><i class="lg lg-${l.id}" aria-hidden="true"></i>
     <span>${esc(l.name)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></label>`;
   const btn = $('btn-legend'), box = $('legend');
-  const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.textContent = off ? `범례 -${off}` : '범례'; };
-  box.innerHTML = `<div class="lg-head"><b>범례</b><button type="button" data-all>모두 켜기</button></div>${LAYERS.map(row).join('')}`;
+  const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
+  box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div>${LAYERS.map(row).join('')}
+    <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>`;
   const apply = () => { keep('sanak-layers', JSON.stringify(shown)); mark(); if (map) redraw(); };
   box.addEventListener('change', e => { shown[e.target.dataset.id] = e.target.checked; apply(); });
   box.querySelector('[data-all]').addEventListener('click', () => {
@@ -439,7 +442,11 @@ function lastView() {
 }
 
 async function main() {
-  buttons(); legend(); panel(); band();
+  watchNight(on => {
+    document.documentElement.classList.toggle('night', on);
+    document.querySelector('meta[name=theme-color]').content = on ? '#1c1c1c' : '#0f2747';
+  });
+  legend(); buttons(); panel(); band();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // 지도를 먼저 띄우고, 큰 검색 색인은 뒤에서 받는다.
   indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
