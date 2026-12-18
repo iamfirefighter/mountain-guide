@@ -25,7 +25,23 @@ export function restore(text) {
 
 export const trailColor = t => t.detail ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8';
 
-// 통제 문구는 오래된 자료이고 구조대는 통제와 상관없이 들어가므로 보여 주지 않는다.
-export const hazard = t => /통제/.test(t.risk || '') ? '' : t.risk || '';
+// 산림청 위험 문구(2016년)에서 잘 바뀌지 않는 지형 위험만 남긴다. 통제·시설·동물 이야기는 버린다.
+const TERRAIN = [
+  ['암벽·바위', /암벽|압벽|암석|암반|암봉|암릉|바위|돌출암/], ['절벽', /벼랑|절벽|낭떠러지/], ['급경사', /[급금]경사|가파|비탈|경사.*[심급]/],
+  ['추락', /추락|낙상/], ['미끄러움', /미끄/], ['낙석·산사태', /낙석|산사태|무너/], ['늪', /늪/], ['험한 길', /(?<!위)험함/],
+];
+const STALE = /로프|밧줄|난간|계단|시설|정비|표지|폐쇄|관리|설치|뿌리/;
+
+export function hazard(t) {
+  if (!t.risk || /통제/.test(t.risk)) return '';
+  const out = [];
+  let whole = true;
+  for (const part of t.risk.split(/[,/](?![^(]*\))/)) {
+    const tags = TERRAIN.filter(([, re]) => re.test(part)).map(([name]) => name);
+    if (!tags.length || STALE.test(part)) whole = false;
+    if (tags.length) out.push(...(STALE.test(part) ? tags : [part.trim()]));
+  }
+  return whole ? t.risk : [...new Set(out)].join(' · ');
+}
 
 export const filter = (items, on) => items.filter(x => on[layerOf(x)]);
