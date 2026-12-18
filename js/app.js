@@ -5,6 +5,7 @@ import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
+import { follow } from './gps.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -13,7 +14,7 @@ const SRC = { forest: '산림청', nps: '국립공원공단', nps_scene: '국립
 const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geumsan: 'geumsan' };
 
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
-let offlineTiles = false, missingTiles = false, gpsWatch = null, searchSeq = 0, cardSeq = 0;
+let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 
 function srcLine(src, kind) {
   const key = kind === 'sign' && src === 'nps' ? 'nps_sign' : src === 'nps' && kind !== 'trail' ? 'nps_scene' : DATE[src] ?? src;
@@ -208,11 +209,18 @@ function buttons() {
   $('btn-gps').addEventListener('click', e => {
     const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
-    if (!on) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; map?.clearMe(); return; }
-    gpsWatch = navigator.geolocation.watchPosition(
-      pos => { const { latitude: la, longitude: lo } = pos.coords; map?.setMe(la, lo); map?.panTo(la, lo); },
-      err => { showCard(`<h2>내 위치</h2><p>위치를 받지 못했습니다: ${esc(err.message)}</p>`); btn.setAttribute('aria-pressed', false); },
-      { enableHighAccuracy: true, maximumAge: 5000 });
+    if (!on) { stopGps?.(); stopGps = null; map?.clearMe(); return; }
+    stopGps = follow(navigator.geolocation, {
+      onFix({ lat, lon, acc, first }) {
+        map?.setMe(lat, lon); map?.panTo(lat, lon);
+        if (first) pointCard(lat, lon, `내 위치 (오차 약 ${acc}m)`);
+      },
+      onStatus(text, stopped) {
+        cardSeq++;
+        showCard(`<h2>내 위치</h2><p>${esc(text)}</p>`);
+        if (stopped) btn.setAttribute('aria-pressed', false);
+      },
+    });
   });
   $('btn-vw').addEventListener('click', e => {
     if (!VWORLD_PROXY) { showCard('<h2>브이월드 층</h2><p>브이월드 중계 서버 주소가 아직 없습니다 (web/js/config.js).</p>'); return; }
