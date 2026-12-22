@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>브이월드 항공영상 타일 테스트</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;margin:16px;line-height:1.5;color:#111}
+  h1{font-size:20px;margin:0 0 8px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+  input{flex:1 1 320px;padding:10px;font-size:16px}
+  button{padding:10px 14px;font-size:16px;cursor:pointer}
+  #status{font-weight:700;margin:12px 0;white-space:pre-line}
+  #grid{display:grid;grid-template-columns:repeat(3,256px);gap:0;width:768px;max-width:100%;background:#eee}
+  #grid img{width:256px;height:256px;display:block;object-fit:cover}
+  .note{color:#444;font-size:14px}
+  code{background:#f2f2f2;padding:2px 4px}
+</style>
+</head>
+<body>
+<h1>브이월드 항공영상 타일 테스트</h1>
+<p>설악산 대청봉 주변, 줌 18 타일 9장을 불러옵니다. 입력한 키는 저장하지 않고 브이월드 타일 주소에만 넣습니다.</p>
+<p class="note">이 파일은 산악길라잡이와 같은 주소에서 열어야 서비스 URL 검사를 제대로 할 수 있습니다.<br>
+예: <code>https://iamfirefighter.github.io/mountain-guide/vworld-test.html</code></p>
+
+<div class="row">
+  <input id="key" type="password" autocomplete="off" placeholder="브이월드 인증키 붙여넣기">
+  <button id="sat" type="button">항공영상(Satellite) 테스트</button>
+  <button id="base" type="button">일반지도(Base) 테스트</button>
+</div>
+
+<div id="status">아직 테스트하지 않았습니다.</div>
+<div id="grid"></div>
+
+<p class="note">
+판정: 항공사진이 보이면 키·WMTS·서비스 URL이 이 페이지에서는 맞는 것입니다.
+주소창에 타일 주소를 직접 넣었을 때만 막히면 서비스 URL(호출 페이지) 문제로 볼 수 있습니다.
+이 페이지에서도 안 보이면 인증키 상태·기간, WMTS/TMS 체크, 등록 서비스 URL을 다시 봐야 합니다.
+</p>
+
+<script>
+const center = { z: 18, y: 101006, x: 224617 }; // 설악산 대청봉 부근
+const grid = document.getElementById('grid');
+const status = document.getElementById('status');
+
+function test(layer, ext) {
+  const key = document.getElementById('key').value.trim();
+  if (!key) { status.textContent = '인증키를 먼저 붙여넣어 주십시오.'; return; }
+  grid.innerHTML = '';
+  let ok = 0, fail = 0;
+  status.textContent = layer + ' 타일 9장을 불러오는 중입니다…';
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const img = new Image();
+      img.alt = layer + ' 타일';
+      img.onload = () => { ok++; report(layer, ok, fail); };
+      img.onerror = () => { fail++; img.style.background = '#f3c2c2'; report(layer, ok, fail); };
+      // 브이월드 WMTS 순서는 {z}/{y}/{x} 입니다.
+      img.src = 'https://api.vworld.kr/req/wmts/1.0.0/' + encodeURIComponent(key) +
+                '/' + layer + '/' + center.z + '/' + (center.y + dy) + '/' + (center.x + dx) + '.' + ext;
+      grid.appendChild(img);
+    }
+  }
+}
+function report(layer, ok, fail) {
+  if (ok + fail < 9) {
+    status.textContent = layer + ' 불러오는 중… 성공 ' + ok + '장, 실패 ' + fail + '장';
+    return;
+  }
+  status.textContent = ok === 9
+    ? '성공: ' + layer + ' 타일 9장이 모두 떴습니다. 이 페이지 주소에서는 키가 동작합니다.'
+    : '실패: ' + layer + ' 성공 ' + ok + '장, 실패 ' + fail + '장. 이 페이지에서도 막히면 키 상태·기간·WMTS 체크·등록 서비스 URL을 확인하십시오.';
+}
+document.getElementById('sat').onclick = () => test('Satellite', 'jpeg');
+document.getElementById('base').onclick = () => test('Base', 'png');
+</script>
+</body>
+</html>
