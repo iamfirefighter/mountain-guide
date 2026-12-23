@@ -7,6 +7,9 @@ export const LAYERS = [
   { id: 'sign', name: '위치 표지판', note: '빨간 테두리: 통화 불가, 노란색: 번호가 위치와 다름' },
   { id: 'entrance', name: '등산로 출발점·주차장' },
   { id: 'heli', name: '헬기장' },
+  { id: 'cable', name: '케이블카·모노레일', note: '타는 곳과 내리는 곳을 직선으로 이음. 모노레일은 실제 노선과 다를 수 있음' },
+  { id: 'hoist', name: '과거 헬기 구조 지점', note: '헬기 호이스트 구조를 했던 곳. 지금도 된다는 뜻은 아님' },
+  { id: 'open', name: '트인 땅(참고)', note: '임상도상 나무 없는 땅(암석지·묘지 등), 등산로 50m 안. 헬기 가능 여부 확인 필요', off: true },
   { id: 'landmark', name: '명소' },
   { id: 'spot', name: '기타 지점', note: '구급함·안내판·쉼터, 많이 확대하면 보임' },
 ];
@@ -16,14 +19,23 @@ export function layerOf(x) {
   return x.src === 'osm' || x.src === 'gpx' ? x.src : 'official';
 }
 
-// 저장된 글 → { 종류: 켜짐 }. 저장이 없거나 깨졌으면 모두 켠다.
+// 저장된 글 → { 종류: 켜짐 }. 저장이 없거나 깨졌으면 모두 켠다(off 표시한 층은 끈다).
 export function restore(text) {
   let s = null;
   try { s = JSON.parse(text); } catch { /* 모두 켬 */ }
-  return Object.fromEntries(LAYERS.map(l => [l.id, s?.[l.id] !== false]));
+  return Object.fromEntries(LAYERS.map(l => [l.id, l.off ? s?.[l.id] === true : s?.[l.id] !== false]));
 }
 
-export const trailColor = t => t.detail ? '#c2410c' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8';
+export const trailColor = t => t.detail ? '#c2410c' : t.src === 'cable' ? '#14213a' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8';
+
+// cable.json 한 줄 [이름, 아랫역 위도, 경도, 윗역 위도, 경도, 길이, 종류, 전화] → 지도에 그릴 직선과 두 승강장
+export function cableMarks(row, i) {
+  const [name, la1, lo1, la2, lo2] = row;
+  return {
+    line: { id: `cable${i}`, src: 'cable', kind: 'cable', name, coords: [[lo1, la1], [lo2, la2]], cable: row },
+    stations: [[la1, lo1, '아랫역'], [la2, lo2, '윗역']].map(([lat, lon, end]) => ({ kind: 'cable', name: `${name} ${end}`, lat, lon, cable: row })),
+  };
+}
 
 export const PICKED = '#e6007e';   // 고른 등산로
 

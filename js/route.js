@@ -11,8 +11,9 @@ function touches(a, b) {
 }
 
 export function sameRoute(trail, trails) {
-  if (!trail.name) return [trail];
-  const left = new Map(trails.filter(t => t.id !== trail.id && t.name === trail.name && t.src === trail.src && t.mtn === trail.mtn).map(t => [t.id, t]));
+  const key = t => t.name || t.way || '';      // way: 가까운 지명으로 붙인 이름
+  if (!key(trail)) return [trail];
+  const left = new Map(trails.filter(t => t.id !== trail.id && key(t) === key(trail) && t.src === trail.src && t.mtn === trail.mtn).map(t => [t.id, t]));
   const out = [trail];
   for (let i = 0; i < out.length; i++) {
     for (const [id, t] of left) if (touches(out[i], t)) { out.push(t); left.delete(id); }

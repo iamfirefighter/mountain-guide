@@ -70,7 +70,7 @@ export function createSimpleMap(el, { center, level }) {
   el.appendChild(cv);
   const g = cv.getContext('2d');
   let v = { lat: center.lat, lon: center.lon, level, w: 1, h: 1 };
-  let trails = [], points = [], rects = [], pins = [], picked = [], foot = null, me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
+  let trails = [], points = [], rects = [], pins = [], picked = [], foot = null, live = [], me = null, onTrail = null, onPoint = null, onMap = null, onIdleCb = null;
   let frame = 0, idle = 0, dpr = 0;
 
   const draw = () => { if (!frame) frame = requestAnimationFrame(paint); };
@@ -98,6 +98,8 @@ export function createSimpleMap(el, { center, level }) {
   }
 
   function symbol(p, x, y) {
+    if (p.kind === 'open') { g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillStyle = 'rgba(214,160,40,.35)'; g.fillRect(-4, -4, 8, 8); g.lineWidth = 2; g.strokeStyle = '#8a5a00'; g.strokeRect(-4, -4, 8, 8); g.restore(); return; }
+    if (p.kind === 'cable') { g.fillStyle = '#fff'; g.fillRect(x - 4, y - 4, 8, 8); g.lineWidth = 2.5; g.strokeStyle = '#14213a'; g.strokeRect(x - 4, y - 4, 8, 8); return; }
     if (p.kind === 'sign') return dot(x, y, 5.5, p.num_mismatch ? '#956200' : '#1f62c9', p.callable === false ? '#bb2d22' : '#fff');
     const [text, color] = { peak: ['▲', '#7a3e00'], heli: ['H', '#22874f'], entrance: ['◆', '#0f2747'], landmark: ['★', '#956200'] }[p.kind] ?? ['·', '#14213a'];
     g.font = '700 15px sans-serif'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
@@ -145,11 +147,11 @@ export function createSimpleMap(el, { center, level }) {
     const taken = [];
     for (const [p, x, y] of seen) if (p.kind === 'peak' && p.name) label(p.name, x, y - 16, '#7a3e00', taken);
     if (v.level <= 4) for (const [p, x, y] of seen) if (p.kind === 'sign' && p.no) label(p.no, x, y + 15, '#1f62c9', taken);
-    for (const p of pins) {
+    for (const p of [...pins, ...live]) {
       const [x, y] = toScreen(v, p.lat, p.lon);
       g.font = '700 13px sans-serif';
       const w = g.measureText(p.label).width + 16;
-      const c = p.guess ? PICKED : '#bb2d22';   // 추정 자리는 길과 같은 분홍색
+      const c = p.old ? '#6a7489' : p.guess ? PICKED : p.person === false ? '#1f62c9' : '#bb2d22';   // 추정 자리는 길과 같은 분홍색
       dot(x, y, 5, c, '#fff');
       g.fillStyle = c; g.beginPath(); g.rect(x - w / 2, y - 32, w, 22); g.fill();
       g.fillStyle = '#fff'; g.fillText(p.label, x, y - 21);
@@ -235,9 +237,10 @@ export function createSimpleMap(el, { center, level }) {
     },
     pin(lat, lon, text, guess = false) { pins.push({ lat, lon, label: text, guess }); draw(); },
     clearPins() { pins = []; rects = []; draw(); },
+    setLive(list) { live = list; draw(); },
     setMe(lat, lon) { me = { lat, lon }; draw(); },
     clearMe() { me = null; draw(); },
     setSatellite() {}, setVworld() {},            // 인터넷이 있어야 하는 기능
-    regionName: async () => '', geocode: async () => null, parking: async () => [],
+    regionName: async () => '', geocode: async () => null, parking: async () => [], places: async () => [],
   };
 }

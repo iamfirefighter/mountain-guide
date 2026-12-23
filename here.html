@@ -17,6 +17,9 @@ h1{font-size:24px;margin:0 0 8px}
 #acc.bad{color:#bb2d22;font-weight:700}
 button{width:100%;min-height:72px;border:0;border-radius:14px;background:#1f62c9;color:#fff;font-size:24px;font-weight:800;font-family:inherit}
 button:disabled{background:#6a7489}
+#stop{min-height:48px;margin-top:22px;background:#fff;color:#3d4a63;border:1px solid #d9dfe8;font-size:16px}
+#live{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#e4f4ea;color:#17603a;font-weight:700}
+#live.bad{background:#fdecea;color:#bb2d22}
 #again{min-height:52px;margin-top:10px;background:#fff;color:#1f62c9;border:1px solid #d9dfe8;font-size:18px}
 #done{font-weight:700;color:#22874f}
 small{color:#3d4a63;font-size:15px}
@@ -24,41 +27,44 @@ small{color:#3d4a63;font-size:15px}
 </style>
 <script type="importmap">
 {"imports": {
-  "./js/app.js": "./js/app.js?v=48",
-  "./js/ask.js": "./js/ask.js?v=48",
-  "./js/config.js": "./js/config.js?v=48",
-  "./js/coord.js": "./js/coord.js?v=48",
-  "./js/courses.js": "./js/courses.js?v=48",
-  "./js/gps.js": "./js/gps.js?v=48",
-  "./js/guess.js": "./js/guess.js?v=48",
-  "./js/here.js": "./js/here.js?v=48",
-  "./js/hold.js": "./js/hold.js?v=48",
-  "./js/korean.js": "./js/korean.js?v=48",
-  "./js/layers.js": "./js/layers.js?v=48",
-  "./js/map.js": "./js/map.js?v=48",
-  "./js/night.js": "./js/night.js?v=48",
-  "./js/nppn.js": "./js/nppn.js?v=48",
-  "./js/rescue.js": "./js/rescue.js?v=48",
-  "./js/route.js": "./js/route.js?v=48",
-  "./js/search.js": "./js/search.js?v=48",
-  "./js/share.js": "./js/share.js?v=48",
-  "./js/simple-map.js": "./js/simple-map.js?v=48",
-  "./js/tiles.js": "./js/tiles.js?v=48",
-  "./js/walk.js": "./js/walk.js?v=48",
-  "./js/ways.js": "./js/ways.js?v=48"
+  "./js/app.js": "./js/app.js?v=50",
+  "./js/ask.js": "./js/ask.js?v=50",
+  "./js/config.js": "./js/config.js?v=50",
+  "./js/coord.js": "./js/coord.js?v=50",
+  "./js/courses.js": "./js/courses.js?v=50",
+  "./js/gps.js": "./js/gps.js?v=50",
+  "./js/guess.js": "./js/guess.js?v=50",
+  "./js/here.js": "./js/here.js?v=50",
+  "./js/hold.js": "./js/hold.js?v=50",
+  "./js/korean.js": "./js/korean.js?v=50",
+  "./js/layers.js": "./js/layers.js?v=50",
+  "./js/live.js": "./js/live.js?v=50",
+  "./js/map.js": "./js/map.js?v=50",
+  "./js/night.js": "./js/night.js?v=50",
+  "./js/nppn.js": "./js/nppn.js?v=50",
+  "./js/rescue.js": "./js/rescue.js?v=50",
+  "./js/route.js": "./js/route.js?v=50",
+  "./js/search.js": "./js/search.js?v=50",
+  "./js/share.js": "./js/share.js?v=50",
+  "./js/simple-map.js": "./js/simple-map.js?v=50",
+  "./js/tiles.js": "./js/tiles.js?v=50",
+  "./js/walk.js": "./js/walk.js?v=50",
+  "./js/ways.js": "./js/ways.js?v=50"
 }}
 </script>
 </head>
 <body>
 <h1>내 위치 보내기</h1>
 <p id="status" role="status">위치를 찾는 중입니다. 위치를 물으면 '허용'을 눌러 주세요.</p>
+<p id="live" role="status" hidden></p>
 <div id="where" hidden>
   <p>국가지점번호</p><p id="nppn"></p><p id="dd"></p><p id="acc"></p>
 </div>
 <button id="send" type="button">내 위치 보내기</button>
 <button id="again" type="button" hidden>위치 다시 찾기</button>
 <p id="done" role="status"></p>
-<p><small>버튼을 눌러야만 위치가 전해집니다. 문자가 안 가면 119에 전화해서 위 번호를 불러 주세요.</small></p>
-<script type="module" src="js/here.js?v=48"></script>
+<button id="stop" type="button" hidden>위치 공유 멈추고 지우기</button>
+<p><small><span id="how">버튼을 눌러야만 위치가 전해집니다.</span> 문자가 안 가면 119에 전화해서 위 번호를 불러 주세요.</small></p>
+<script type="module" src="js/here.js?v=50"></script>
 </body>
 </html>

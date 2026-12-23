@@ -60,7 +60,7 @@ export function network(trails) {
   return net;
 }
 
-const edge = e => { e.min = minutes(e.m, e.rise, e.guess); e.cost = e.min * (e.off ? AVOID : 1); return e; };
+const edge = e => { e.min = minutes(e.m, e.rise, e.guess); e.cost = e.min * (e.off ? AVOID : 1); e.in = minutes(e.m, -e.rise, e.guess) * (e.off ? AVOID : 1); return e; };
 const dist = (net, a, b) => Math.hypot(net.xs[a] - net.xs[b], net.ys[a] - net.ys[b]);
 function cutAt(net, s, u, node) {
   if (u <= 0.001) return s.a;
@@ -109,7 +109,7 @@ export function entries(net, p, max, sign) {
   })) };
 }
 
-// 들어간 자리들에서 온 길로 퍼져 나간다. by: 'cost'(길 고르기용 벌점 포함) 또는 'min'(걷는 시간)
+// 들어간 자리들에서 온 길로 퍼져 나간다. by: 'cost'(길 고르기용 벌점 포함), 'min'(걷는 시간), 'in'(거꾸로 그 자리에서 걸어 들어오는 벌점 시간)
 export function flood(net, list, by) {
   const N = net.xs.length, cost = new Float64Array(N).fill(Infinity), back = new Array(N), heap = [];
   const push = (c, n) => { let i = heap.length; heap.push([c, n]); while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
@@ -119,7 +119,7 @@ export function flood(net, list, by) {
     return top;
   };
   for (const e of list) {
-    const c = e.away / 1000 * OFF_PACE * (by === 'cost' ? AVOID : 1) + e[by];
+    const c = e.away / 1000 * OFF_PACE * (by === 'min' ? 1 : AVOID) + e[by];
     if (c < cost[e.n]) { cost[e.n] = c; back[e.n] = { from: -1, e }; push(c, e.n); }
   }
   while (heap.length) {

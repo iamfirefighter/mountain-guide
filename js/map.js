@@ -16,14 +16,14 @@ function loadSdk(key) {
   });
 }
 
-const SYMBOL = { peak: '▲', heli: 'H', entrance: '◆', landmark: '★', spot: '·' };
+const SYMBOL = { peak: '▲', heli: 'H', hoist: '', open: '', cable: '', entrance: '◆', landmark: '★', spot: '·' };
 
 export async function createMap(el, { key, center, level }) {
   await loadSdk(key);
   const K = kakao.maps;
   const map = new K.Map(el, { center: new K.LatLng(center.lat, center.lon), level });
   const geocoder = new K.services.Geocoder();
-  let lines = [], marks = [], rects = [], pins = [], picked = [], me = null, vw = null;
+  let lines = [], marks = [], rects = [], pins = [], picked = [], live = [], me = null, vw = null;
 
   // 브이월드 층은 우리 선과 똑같은 자리에 깔리므로, 켜 두면 우리 선을 흐리게 해서 비교할 수 있게 한다.
   const lineOpacity = official => (vw ? 0.25 : official ? 0.9 : 0.75);
@@ -105,6 +105,19 @@ export async function createMap(el, { key, center, level }) {
         res(st === K.services.Status.OK ? r.map(x => [x.place_name, Number(x.y), Number(x.x)]) : []),
       { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
+    // 이름으로 카카오 장소 찾기: 지금 보는 곳 둘레와 전국. [{name, kind, lat, lon, addr}]
+    async places(text, lat, lon) {
+      const P = new K.services.Places();
+      const ask = opt => new Promise(res => {
+        const all = [];
+        P.keywordSearch(text, (r, st, page) => {
+          if (st !== K.services.Status.OK) return res(all);
+          all.push(...r.map(x => ({ name: x.place_name, kind: x.category_name, lat: Number(x.y), lon: Number(x.x), addr: x.address_name })));
+          if (page?.hasNextPage) page.nextPage(); else res(all);
+        }, opt);
+      });
+      return (await Promise.all([ask({ location: ll(lat, lon), radius: 20000, sort: K.services.SortBy.DISTANCE }), ask({ location: ll(lat, lon) })])).flat();
+    },
     // 정확한 자리에는 과녁 점을, 이름표는 그 위에 띄운다.
     pin(lat, lon, label, guess = false) { const c = guess ? ' guess' : ''; pins.push(overlay(lat, lon, 'here' + c, '', null, guess ? 12 : 10), overlay(lat, lon, 'mark' + c, label, null, guess ? 13 : 11, 1.8)); },
     // 찍은 자리에서 등산로의 가장 가까운 자리까지 잇는 선. 고른 길과 함께 지워진다.
@@ -113,6 +126,13 @@ export async function createMap(el, { key, center, level }) {
         overlay(...to, 'foot', '', null, 9));
     },
     clearPins() { clear(pins); clear(rects); },
+    // 위치공유로 받은 사람들 [{lat, lon, label, person, old}]. 검색이나 찍기로 지워지지 않는다.
+    setLive(list) {
+      clear(live);
+      for (const p of list) { const c = `${p.person ? ' person' : ' mate'}${p.old ? ' old' : ''}`; const os = [overlay(p.lat, p.lon, 'here' + c, '', null, 14), overlay(p.lat, p.lon, 'mark' + c, p.label, null, 15, 1.8)];
+        if (p.color) for (const o of os) o.getContent().style.setProperty('--c', p.color);
+        live.push(...os); }
+    },
     setMe(lat, lon) { if (me) me.setMap(null); me = overlay(lat, lon, 'me', '', null, 7); },
     clearMe() { if (me) me.setMap(null); me = null; },
     setSatellite(on) { map.setMapTypeId(on ? K.MapTypeId.HYBRID : K.MapTypeId.ROADMAP); },
@@ -140,7 +160,7 @@ export async function createMap(el, { key, center, level }) {
     },
     regionName(lat, lon) {
       return new Promise(res => geocoder.coord2RegionCode(lon, lat, (r, st) =>
-        res(st === K.services.Status.OK && r[0] ? `${r[0].region_1depth_name} ${r[0].region_2depth_name}` : '')));
+        res(st === K.services.Status.OK && r[0] ? (r.find(x => x.region_type === 'B') ?? r[0]).address_name : '')));
     },
     geocode(addr) {
       return new Promise(res => geocoder.addressSearch(addr, (r, st) =>

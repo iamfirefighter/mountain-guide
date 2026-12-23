@@ -1,35 +1,36 @@
 // 화면 연결: 검색 · 조각 그리기 · 카드 · 버튼 · 신호 끊김 표시.
-import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, NAVI_PROXY, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
-import { search } from './search.js';
+import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, NAVI_PROXY, LIVE_DB, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
+import { search, classify, withPlaces } from './search.js';
 import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail, heightText, heightRange } from './tiles.js';
 import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
 import { follow } from './gps.js';
 import { formats } from './coord.js';
-import { LAYERS, restore, filter, hazard } from './layers.js';
+import { LAYERS, restore, filter, hazard, cableMarks } from './layers.js';
 import { makeLink, parseLink, message, cardText, driveLink } from './share.js';
 import { askLink, askText, cleanPhone, smsHref } from './ask.js';
+import { remember, forget, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { watchNight } from './night.js';
 import { network } from './walk.js';
-import { walkable, rank, isStart, wayText, carTimes, roadEnd, byRoad, spend } from './ways.js';
+import { askedCables, cableWays, osmStarts, walkable, rank, isStart, wayText, carTimes, roadEnd, byRoad, spend } from './ways.js';
 import { COURSES, plan, fillTrails, between } from './courses.js';
 import { elapsed, flood, guess, reachable, reachTiles } from './guess.js';
-import { away, nearest, apart, doubt, label, plainWords } from './rescue.js';
+import { away, nearest, apart, doubt, label, plainWords, hoistsNear } from './rescue.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const KIND = { peak: '봉우리', trail: '등산로', course: '금산군 코스', landmark: '명소', sign: '표지판', spot: '지점' };
-const SRC = { forest: '산림청', nps: '국립공원공단', nps_scene: '국립공원공단', gpx: '봉우리 GPX', osm: 'OSM', geumsan: '금산군' };
+const SRC = { hoist: '소방헬기운항정보시스템 통계(2024년 이후, 좌표만)', imsang: '산림청 임상도(1:5,000)', cable: '노선 © OpenStreetMap contributors, 전화 한국삭도협회 명단(2026년)', forest: '산림청', nps: '국립공원공단', nps_scene: '국립공원공단', gpx: '봉우리 GPX', osm: 'OSM', geumsan: '금산군', kakao: '카카오맵' };
 const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geumsan: 'geumsan' };
 
 // 저장소를 막아 둔 브라우저에서도 앱은 돌아가야 한다.
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
-let hold = null, helis = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
+let hold = null, cables = [], helis = [], hoists = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -121,6 +122,8 @@ async function sharePlace(row, link) {
 // 구조대상자에게 위치를 묻는 문자. 내 번호는 이 기기에만 기억하고, 구조대상자 번호는 어디에도 남기지 않는다.
 function askCard() {
   cardSeq++;
+  const fresh = LIVE_DB && navigator.onLine ? roomId() : '';
+  let id = fresh;
   showCard(`<h2>구조대상자에게 위치 요청</h2>
     <label class="ask-phone">구조대상자 번호
       <input id="ask-to" type="tel" inputmode="tel" autocomplete="off" placeholder="010-0000-0000"></label>
@@ -128,18 +131,21 @@ function askCard() {
     <label class="ask-phone">답장 받을 내 번호 <small>(안 적어도 됩니다)</small>
       <input id="ask-phone" type="tel" inputmode="tel" placeholder="010-0000-0000" value="${esc(saved('sanak-ask-phone') ?? '')}"></label>
     <span class="tag warn" id="ask-bad" hidden>번호를 다시 확인하세요</span>
+    ${live && fresh ? `<div class="ask-which" role="radiogroup"><label><input type="radio" name="ask-which" value="new" checked> 새 사건 (다른 신고)</label><label><input type="radio" name="ask-which" value="same"> 지금 보는 사건에 다시 보내기${rooms.find(r => r.id === live.id)?.place ? ` · ${esc(rooms.find(r => r.id === live.id).place)}` : ''}</label></div>` : ''}
     <p class="ask-head">보낼 내용</p><pre class="preview" id="ask-text"></pre>
     <button class="ask-send" type="button">요청 문자 보내기</button><span class="share-msg" role="status"></span>`);
   const input = $('ask-phone'), phone = () => cleanPhone(input.value), to = $('ask-to');
   const say = t => { $('card').querySelector('.share-msg').textContent = t; };
   to.addEventListener('input', () => { $('ask-to-bad').hidden = !to.value.trim() || !!cleanPhone(to.value); });
-  const text = () => askText(askLink(location.href, phone()));
+  const text = () => askText(askLink(location.href, phone(), id), !!id);
   const show = () => { $('ask-text').textContent = text(); $('ask-bad').hidden = !input.value.trim() || !!phone(); };
   input.addEventListener('input', show); show();
+  $('card').querySelectorAll('[name=ask-which]').forEach(r => r.addEventListener('change', () => { id = r.value === 'same' && r.checked ? live?.id ?? fresh : fresh; show(); }));
   $('card').querySelector('.ask-send').addEventListener('click', () => {
     if (!$('ask-to-bad').hidden) { to.focus(); return; }
     if (!$('ask-bad').hidden) { input.focus(); return; }
     keep('sanak-ask-phone', input.value.trim());
+    if (id && live?.id !== id) joinLive(id, true);
     // 휴대폰에서 번호를 적었으면 받는 사람과 내용이 채워진 문자 창을 연다.
     if (cleanPhone(to.value) && matchMedia('(pointer: coarse)').matches) {
       say('문자 창이 열리면 보내기만 누르세요.');
@@ -150,6 +156,175 @@ function askCard() {
   });
 }
 
+// 위치공유: 요청 문자를 보내면 방이 생기고, 구조대상자가 허용하면 위치가 지도에 바로 찍힌다.
+let live = null;
+// 이 화면이 연 사건 목록. 상황실은 여러 사건(계룡산, 서대산…)을 오가며 본다.
+let rooms = parseRooms(saved('sanak-rooms'));
+const keepRooms = e => { rooms = e.id ? remember(rooms, e, Date.now()) : forget(rooms, e.gone); keep('sanak-rooms', JSON.stringify(rooms)); };
+const hhmm = ts => { const t = new Date(ts); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
+// 사건 이름: 구조대상자 가까운 산과 읍면. 처음 위치가 왔을 때 한 번 정한다.
+async function placeOf(p) {
+  // 가까운 봉우리 자료에 산 이름이 있으면 그 산, 없으면 3km 안의 '○○산', 그것도 없으면 봉우리 이름.
+  let best = null, d = 5, hill = null, h = 3;
+  for (const e of index) if (e[1] === 'peak' && e[2]) {
+    const k = away(p.lat, p.lon, e[2], e[3]).m / 1000;
+    if (k < d) { d = k; best = e; }
+    if (k < h && /산$/.test(e[0])) { h = k; hill = e; }
+  }
+  const mtn = best ? String(best[4] || '').split('_')[0] || hill?.[0] || best[0] : '';
+  const region = map ? (await map.regionName(p.lat, p.lon).catch(() => '')).split(' ').slice(1, 3).join(' ') : '';
+  return [mtn && `${mtn} 부근`, region].filter(Boolean).join(' · ');
+}
+function joinLive(id, make = false) {
+  leaveLive();
+  let me = rooms.find(r => r.id === id)?.me ?? '';
+  if (!me) try { const s = JSON.parse(saved('sanak-live')); if (s.id === id) me = s.me; } catch { /* 처음 */ }
+  keepRooms({ id, me });
+  const l = live = { id, me, room: room(LIVE_DB, id), state: null, open: !make, down: false, show: true, share: null, say: () => {}, close: null, seen: null, card: -1 };
+  keep('sanak-live', JSON.stringify({ id, me: l.me }));
+  l.tick = setInterval(() => { if (!l.open) openRoom(l); else if (!l.close) listen(l); l.share?.tick(); drawLive(); }, 15000);
+  if (make) openRoom(l); else listen(l);
+  drawLive();
+}
+// 방을 만든다. 답만 못 받았을 수도 있으니, 실패하면 이미 있는지 본다.
+async function openRoom(l) {
+  try { await l.room.open(); l.open = true; } catch { l.open = !!await l.room.read().catch(() => null); }
+  if (l !== live) return;
+  l.down = !l.open;
+  if (l.open && !l.close) listen(l);
+  drawLive();
+}
+function listen(l) {
+  l.close = l.room.watch({
+    onChange(state) {
+      if (l !== live) return;
+      l.down = false; l.state = state;
+      if (!state) { keepRooms({ gone: l.id }); leaveLive('상황이 종료되어 위치공유가 끝났습니다. 서버의 위치는 지워졌습니다.'); return; }
+      const { person } = people(state, l.me);
+      if (l.share && clash(state, l.me)) renumber(l);
+      if (person && !rooms.find(r => r.id === l.id)?.place) placeOf(person).then(place => { if (place) { keepRooms({ id: l.id, place }); if (l === live) drawLive(); } });
+      if (person && !est && (l.show || l.card === cardSeq && away(person.lat, person.lon, l.seen.lat, l.seen.lon).m > 30)) showPerson(person, l.show);
+      drawLive();
+    },
+    onDown(closed) { if (l !== live) return; l.down = true; if (closed) { l.close?.(); l.close = null; } drawLive(); },
+  });
+}
+function leaveLive(note = '') {
+  if (live) { live.close?.(); clearInterval(live.tick); live.share?.stop(false); if (note) keep('sanak-live', ''); }
+  live = null; map?.setLive([]); drawLive(note);
+  if (note && parseTeam(location.hash)) history.replaceState(null, '', location.pathname);
+}
+function showPerson(p, move) {
+  const t = new Date(p.ts), l = live;
+  if (l.show) navigator.vibrate?.([80, 60, 80]);
+  l.show = false; l.seen = p;
+  if (move) { map?.clearPins(); showResults(''); }
+  pointCard(p.lat, p.lon, '구조대상자', `<span class="tag ${p.acc > 100 ? 'warn' : 'ok'}">위치공유 · 오차 약 ${Math.round(p.acc)}m · ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} 기준</span>`)
+    .then(() => { if (l === live && move) go(p.lat, p.lon); });
+  l.card = cardSeq;
+  go(p.lat, p.lon, move ? 4 : undefined);
+}
+// 내 위치 공유를 시작한다. 번호는 ID에 들어 있어서, 한 번 받으면 멈췄다 다시 켜도 같은 번호를 쓴다(다른 팀이 가져가지 않았으면).
+function startShare(l) {
+  l.me = memberId(nextNumber(l.state, l.me));
+  keep('sanak-live', JSON.stringify({ id: l.id, me: l.me })); keepRooms({ id: l.id, me: l.me });
+  const me = l.me, mine = () => live === l && l.me === me && $('live-mine');
+  l.share = sharer(navigator.geolocation, {
+    put: f => { l.fix = f; return l.room.put(`team/${me}`, { ...f, name: saved('sanak-team-name') ?? '' }); }, clear: () => l.room.remove(`team/${me}`),
+    onFix: f => { myPos = { lat: f.lat, lon: f.lon }; map?.setMe(f.lat, f.lon); },
+    onStatus: (t, stopped) => { if (l.me !== me) return; l.say(t); if (stopped) { l.share = null; if (mine()) { $('live-mine').setAttribute('aria-pressed', false); $('live-mine').textContent = '내 위치도 공유하기'; } } },
+    onState: s => { if (l.me === me) { l.say(s === 'sent' ? `내 위치를 보냈습니다. 지도에 '${teamName(saved('sanak-team-name')) || defaultName(people(l.state, me).me || numberOf(me))}'(으)로 나옵니다.` : '내 위치를 아직 못 보냈습니다. 계속 다시 보냅니다.'); drawLive(); } },
+  });
+}
+// 내 기본 이름: 이미 번호를 받았으면 그 번호, 아니면 공유를 켜면 받을 번호.
+const myDefault = () => defaultName(live ? people(live.state, live.me).me || nextNumber(live.state, live.me) : 1);
+// 다른 팀과 같은 번호를 동시에 받았으면 내 것을 지우고 새 번호로 다시 올린다.
+async function renumber(l) {
+  const s = l.share; l.share = null;
+  await s.stop(true).catch(() => {});
+  if (live === l) { startShare(l); drawLive(); }
+}
+const liveLine = () => {
+  const { person, team, me } = people(live.state, live.me), now = Date.now();
+  const what = person ? `구조대상자 ${ago(person.ts, now)} · 오차 약 ${Math.round(person.acc)}m` : live.open ? '구조대상자 위치를 기다리는 중' : '위치공유 준비 중';
+  return { person, text: live.down ? `연결 안 됨 · ${person ? what : '다시 잇는 중'}` : what + (team.length ? ` · ${team.map(t => t.label).join('·')}` : '') + (live.share && me ? ` · 나는 ${teamName(saved('sanak-team-name')) || defaultName(me)}` : '') };
+};
+function drawLive(note = '') {
+  const bar = $('live');
+  if (!live) {
+    bar.hidden = !note && !rooms.length; bar.className = 'live';
+    if (note) bar.textContent = note + (rooms.length ? ` 남은 사건 ${rooms.length}건은 눌러서 고르세요.` : ''); else bar.innerHTML = `<b>위치공유</b><span>진행 중인 사건 ${rooms.length}건 · 눌러서 고르기</span><i aria-hidden="true">›</i>`;
+    return;
+  }
+  const { person, text } = liveLine(), now = Date.now(), { team } = people(live.state, live.me);
+  bar.hidden = false; bar.innerHTML = `<b>위치공유${rooms.length > 1 ? ` ${rooms.length}건` : ''}</b><span>${esc(text)}</span><i aria-hidden="true">›</i>`;
+  bar.className = `live${live.down ? ' down' : person ? ' on' : ''}`;
+  map?.setLive([...team.map(p => ({ ...p, person: false, color: p.color, old: stale(p.ts, now), label: `${p.label} · ${ago(p.ts, now)}` })),
+    ...(person ? [{ ...person, person: true, old: stale(person.ts, now), label: `구조대상자 · ${ago(person.ts, now)}` }] : [])]);
+  const line = $('live-line');
+  if (line) { line.textContent = text; $('live-person').hidden = !person; }
+}
+// 진행 중인 사건 목록. 보고 있는 사건은 표시하고, 나머지는 서버에 한 번 물어 끝난 것은 뺀다.
+function roomList() {
+  if (!rooms.length || rooms.length === 1 && rooms[0].id === live?.id) return '';
+  return `<div class="rooms"><b>진행 중인 사건 ${rooms.length}건</b><ul>${rooms.map(r => `<li><button type="button" data-room="${r.id}"${r.id === live?.id ? ' aria-current="true"' : ''}>
+    <strong>${esc(r.place || '구조대상자 위치 기다리는 중')}</strong><small><span>${hhmm(r.at)} 요청</span><span class="rs">${r.id === live?.id ? '지금 보는 사건' : '확인 중…'}</span></small></button></li>`).join('')}</ul></div>`;
+}
+function bindRooms() {
+  const seq = cardSeq;
+  $('card').querySelectorAll('[data-room]').forEach(b => {
+    const id = b.dataset.room;
+    b.addEventListener('click', () => { if (id !== live?.id) { joinLive(id); liveCard(); } });
+    if (id === live?.id) return;
+    room(LIVE_DB, id).read().then(async s => {
+      if (seq !== cardSeq) return;
+      if (!s) { keepRooms({ gone: id }); b.closest('li')?.remove(); drawLive(); return; }
+      const { person } = people(s, '');
+      b.querySelector('.rs').textContent = person ? `구조대상자 ${ago(person.ts, Date.now())}` : '구조대상자 위치 기다리는 중';
+      if (person && !rooms.find(r => r.id === id)?.place) { const place = await placeOf(person); if (place) { keepRooms({ id, place }); b.querySelector('strong').textContent = place; } }
+    }, () => { if (seq === cardSeq) b.querySelector('.rs').textContent = '연결 안 됨'; });
+  });
+}
+function liveCard() {
+  stopEst(); cardSeq++;
+  if (!live) { showCard(`<h2>위치공유</h2>${roomList() || '<p>진행 중인 사건이 없습니다.</p>'}`); bindRooms(); return; }
+  const on = () => !!live?.share;
+  showCard(`<h2>위치공유</h2>${roomList()}<p id="live-line"></p>
+    <div class="live-acts"><button type="button" id="live-person" hidden>구조대상자 위치 보기</button>
+    <button type="button" id="live-mine" aria-pressed="${on()}">${on() ? '내 위치 공유 멈추기' : '내 위치도 공유하기'}</button>
+    <button type="button" id="live-team">다른 대원에게 링크 보내기</button>
+    <form class="live-name" id="live-name"><label>지도에 나올 내 이름 <input id="live-name-in" maxlength="12" autocomplete="off" placeholder="${esc(myDefault())}" value="${esc(teamName(saved('sanak-team-name')) || myDefault())}"></label><button type="submit">이름 바꾸기</button></form>
+    <button type="button" id="live-end">상황 종료 · 위치 모두 지우기</button></div>
+    <span class="share-msg" role="status"></span>
+    <p class="small">화면이 켜져 있는 동안 3분마다 새 위치를 보냅니다. 10분 넘게 새 위치가 없으면 회색으로 바뀝니다. 링크를 받은 사람은 모두 위치를 볼 수 있으니 출동대원에게만 보내세요.</p>`);
+  const say = live.say = t => { const m = $('card').querySelector('.share-msg'); if (m && $('live-line')) m.textContent = t; };
+  bindRooms();
+  $('live-person').addEventListener('click', () => { const { person } = people(live?.state, live?.me); if (person) showPerson(person, true); });
+  $('live-mine').addEventListener('click', async () => {
+    const l = live;
+    if (!l) return;
+    if (l.share) { const s = l.share; l.share = null; liveCard(); await s.stop(true).then(() => { say('내 위치를 지웠습니다.'); drawLive(); }, () => say('신호가 약해 마지막 위치를 지우지 못했습니다.')); return; }
+    startShare(l);
+    $('live-mine').setAttribute('aria-pressed', true); $('live-mine').textContent = '내 위치 공유 멈추기';
+  });
+  $('live-name').addEventListener('submit', async e => {
+    e.preventDefault();
+    const l = live, typed = teamName($('live-name-in').value), name = typed === myDefault() ? '' : typed;
+    keep('sanak-team-name', name); $('live-name-in').value = name || myDefault();
+    if (l?.share && l.fix) { await l.room.put(`team/${l.me}`, { ...l.fix, name }).then(() => say(`이름을 바꿨습니다. 다른 대원 지도에 '${name || myDefault()}'(으)로 나옵니다.`), () => say('신호가 약해 이름을 아직 못 보냈습니다. 다음 위치와 함께 보냅니다.')); drawLive(); }
+    else say(`이름을 저장했습니다. 내 위치를 공유하면 '${name || myDefault()}'(으)로 나옵니다.`);
+  });
+  $('live-team').addEventListener('click', () => { if (live) sendText(`[산악길라잡이] 구조대상자 위치공유\n링크를 열면 구조대상자 위치가 지도에 나옵니다. 출동대원만 보세요.\n${teamLink(location.href, live.id)}`, say); });
+  $('live-end').addEventListener('click', async () => {
+    const l = live;
+    if (!l || !confirm('구조대상자와 대원의 위치가 서버에서 모두 지워지고, 모두의 공유가 끝납니다. 상황을 종료할까요?')) return;
+    say('지우는 중…');
+    try { await l.share?.stop(false); l.share = null; await l.room.end(); keepRooms({ gone: l.id }); if (l === live) { leaveLive('상황을 종료했습니다. 서버의 위치를 모두 지웠습니다.'); showCard(''); } }
+    catch { say('지우지 못했습니다. 신호가 있는 곳에서 다시 눌러 주세요.'); }
+  });
+  drawLive();
+}
+
 // 카드 아래 '가는 길'과 '가까운 헬기장'. 누르면 두 곳이 함께 보이게 지도를 맞춘다.
 // 산림청 '시종점'은 등산로 조각의 끝점이라 능선 위에도 있다. 산 입구로 안내하지 않는다.
 const nearBox = '<div class="near ways" id="ways"><h3>가는 길</h3><p>주차장에서 걷는 길을 찾는 중…</p></div><div class="near wait" id="near">가까운 헬기장을 찾는 중…</div>';
@@ -157,15 +332,17 @@ async function fillNear(lat, lon) {
   const seq = cardSeq;
   fillAlt(lat, lon);
   await helisReady;
-  const pads = nearest(helis, lat, lon, 2, 30).map(r => ({ ...r, kind: '헬기장', mtn: r.row[3] }));
+  const hz = hoistsNear(hoists, lat, lon);
+  const pads = [...hz.rows.map(r => ({ ...r, kind: '헬기 구조', mtn: '' })), ...nearest(helis, lat, lon, 2, 30).map(r => ({ ...r, kind: '헬기장', mtn: r.row[3] }))];
   const draw = (park, parkNote) => {
     const el = $('near');
     if (seq !== cardSeq || !el) return;
     const list = [...pads, ...park];
     el.classList.remove('wait');
-    el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${list.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}">
-      <b>${r.kind}</b><span>${esc(plainWords(label(r.row[0], r.mtn)))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>${r.kind === '헬기장' ? '' : `<a href="${esc(driveLink(plainWords(label(r.row[0], r.mtn)), r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${r.kind}까지 카카오맵 길찾기">길찾기</a>`}</div>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
-      ${pads.length ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
+    el.innerHTML = `<h3>가까운 곳 <small>직선거리</small></h3>${hz.within1km ? `<p class="hoist-sum"><b>1km 안 과거 헬기 구조 ${hz.within1km}곳</b>${hz.within1km > 3 ? ' · 가까운 3곳' : ''}</p>` : hz.rows.length ? '<p class="hoist-sum">1km 안에는 과거 헬기 구조 지점이 없습니다. 가장 가까운 곳:</p>' : ''}${list.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}">
+      <b>${r.kind}</b><span>${esc(plainWords(label(r.row[0], r.mtn)))}${doubt(r.row[0]) ? ` <i class="tag warn">${doubt(r.row[0])}</i>` : ''}</span><em>${esc(r.text)}</em></button>${r.kind === '헬기장' || r.kind === '헬기 구조' ? '' : `<a href="${esc(driveLink(plainWords(label(r.row[0], r.mtn)), r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${r.kind}까지 카카오맵 길찾기">길찾기</a>`}</div>`).join('')}${parkNote ? `<div class="none"><b>주차장</b><span>${parkNote}</span></div>` : ''}
+      ${pads.some(r => r.kind === '헬기장') ? '' : '<p>30km 안에 자료에 있는 헬기장이 없습니다.</p>'}
+      ${pads.some(r => r.kind === '헬기 구조') ? '<p>헬기 구조는 과거에 호이스트 구조를 했던 곳입니다. 지금도 된다는 뜻은 아닙니다. 최종 판단은 조종사와 지상팀이 합니다.</p>' : ''}
       <p>헬기장은 대부분 2016년 자료입니다. 지금 내릴 수 있는지는 항공대에 확인하세요.</p>`;
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       const r = list[Number(b.dataset.n)];
@@ -205,6 +382,26 @@ async function fillNear(lat, lon) {
   }
   const road = roadEnd(lastNet.net, car, to);
   if (road) list.splice(0, list.length, road, ...list.filter(r => r.w.reached).slice(0, 4));
+  // 3번: OSM 길로 가장 빨리 걸어 들어가는 곳. 산속에서 끊긴 길이 많아 차가 닿는 것을 확인한 곳만 쓴다.
+  if (NAVI_PROXY && navigator.onLine && from) {
+    const tries = osmStarts(lastNet.net, to);
+    const got = await Promise.all([tries.slice(0, 5), tries.slice(5)].map(async part => {
+      const cars = part.length ? await carTimes(NAVI_PROXY, from, part.map(row => ({ row })), 6000) : null;
+      return cars ? byRoad(part, cars) : [];
+    }));
+    if (seq !== cardSeq) return;
+    const osm = walkable(lastNet.net, got.flat().filter(r => r[4]).map(r => r.slice(0, 3)), to).find(r => r.w.reached && r.w.ids.some(id => id.startsWith('o:')));
+    if (osm) list.splice(4, list.length, { ...osm, row: [...osm.row, 'osm', true] });
+  }
+  // 차 시간은 한 번에 다섯 곳까지만 물을 수 있어, 케이블카를 넣으면 걷는 곳 하나를 줄인다.
+  const find = async q => (await map.places(q, lat, lon)).map(p => [p.name, p.lat, p.lon]);
+  const live = map && navigator.onLine ? await Promise.race([askedCables(find, lat, lon).catch(() => []), new Promise(res => setTimeout(res, 3000, []))]) : [];
+  if (seq !== cardSeq) return;
+  const cable = cableWays(lastNet.net, [...cables, ...live].filter(c => away(lat, lon, c[3], c[4]).m < 8000), to).sort((a, b) => a.w.min - b.w.min)[0];
+  if (cable) {
+    const walks = list.filter(r => r.w.reached), osm = walks.filter(r => r.row[3] === 'osm');
+    list = [...walks.filter(r => r.row[3] !== 'osm').slice(0, 4 - osm.length), cable, ...osm];
+  }
   // 걷는 길로 이어지는 주차장이 없어도 가까운 주차장은 알려 준다.
   if (!list.length && lastPark) draw(apart(lastPark.rows, lat, lon, 2, 1000).map(r => ({ ...r, kind: '주차장' })));
   await fillWays(seq, list, lat, lon);
@@ -217,13 +414,13 @@ async function fillWays(seq, list, lat, lon) {
     if (seq !== cardSeq || !el) return;
     const two = rank(list, cars);
     el.innerHTML = `<h3>가는 길 <small>${cars ? '차 + 도보' : '차에서 내려 걷는 시간'}</small></h3>${two.map((r, i) => `<div class="near-row"><button type="button" data-n="${i}" aria-pressed="false">
-      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? (r.total ? `${r.total}분` : spend(r.w.min)) : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">${r.row[3] === 'road' ? '군부대·차단기로 막힌 길일 수 있음 · 위성으로 보기' : r.row[4] ? '주차장 아님 · 주차위치 위성으로 보기' : '차로 갈 수 있는지 모름 · 위성으로 보기'}</button>` : ''}`).join('')
+      <b class="no">${i + 1}</b><span><strong>${esc(r.row[0])}</strong><small>${esc(wayText(r))}</small></span><em>${r.w.reached ? (r.total ? `${r.total}분` : spend(r.w.min)) : '끊김'}</em></button><a href="${esc(driveLink(r.row[0], r.row[1], r.row[2]))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(r.row[0])}까지 카카오맵 길찾기">길찾기</a></div>${isStart(r) ? `<button type="button" class="look" data-at="${i}">${r.row[3] === 'road' ? '군부대·차단기로 막힌 길일 수 있음 · 위성으로 보기' : r.row[4] ? '주차장 아님 · 주차위치 위성으로 보기' : '차로 갈 수 있는지 확인 필요 · 위성으로 보기'}</button>` : ''}${r.tel ? `<a class="look" href="tel:${esc(r.tel)}">운행 확인 전화 ${esc(r.tel)}</a>` : ''}`).join('')
       || '<p>주차장에서 여기까지 이어지는 등산로를 못 찾았습니다.</p>'}${note}${two.length ? '<p data-skip>도보는 보통 걸음보다 1.2배 빠른 구조대 걸음 기준입니다. 누르면 지도에 길을 칠합니다.</p>' : ''}`;
     el.querySelectorAll('button[data-n]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('button[data-n]').forEach(x => x.setAttribute('aria-pressed', x === b));
       showWay(two[Number(b.dataset.n)], lat, lon);
     }));
-    el.querySelectorAll('.look').forEach(b => b.addEventListener('click', () => {
+    el.querySelectorAll('button.look').forEach(b => b.addEventListener('click', () => {
       const { row } = two[Number(b.dataset.at)];
       satellite(true); map?.clearPins(); map?.pin(row[1], row[2], row[0]); go(row[1], row[2], 1);
     }));
@@ -245,6 +442,7 @@ function showWay(r, lat, lon) {
   if (!map) return;
   const { path } = r.w, end = path.at(-1);
   map.clearPins(); map.pin(r.row[1], r.row[2], r.row[0]); map.pin(lat, lon, '여기');
+  if (r.top) map.pin(...r.top, '내리는 곳');
   map.pickTrails([{ coords: path }]);
   map.link([r.row[1], r.row[2]], [path[0][1], path[0][0]]);
   map.link([lat, lon], [end[1], end[0]]);
@@ -368,6 +566,8 @@ function estResult(fit = true) {
 
 // 받은 링크로 열었을 때: 그 자리로 가서 찍는다.
 function openLink() {
+  const team = LIVE_DB && parseTeam(location.hash);
+  if (team) { stopEst(); if (live?.id !== team) joinLive(team); return true; }
   const p = parseLink(location.hash);
   if (!p) return false;
   stopEst();
@@ -399,7 +599,7 @@ async function pointCard(lat, lon, title = '선택한 지점', note = '') {
   showCard(body('불러오는 중…'));
   const around = await nearbyTiles(lat, lon), near = nearestTrail(Object.values(around).map(x => ({ trails: x.trails.filter(t => !t.farm) })), lat, lon);
   if (seq !== cardSeq) return;
-  const text = near ? `${esc(near.trail.name || near.trail.mtn || '이름 없는 길')} (${near.distM < 15 ? '길 바로 옆' : `${away(lat, lon, near.lat, near.lon).text}에 길`}) <span data-skip><i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}</span>`
+  const text = near ? `${esc(near.trail.name || near.trail.way || near.trail.mtn || '이름 없는 길')} (${near.distM < 15 ? '길 바로 옆' : `${away(lat, lon, near.lat, near.lon).text}에 길`}) <span data-skip><i class="picked">분홍색</i> · ${srcLine(near.trail.src, 'trail')}</span>`
     : '근처 자료 없음';
   showCard(body(text));
   if (near) { paint(near.trail, around); if (near.distM > 5) map?.link([lat, lon], [near.lat, near.lon]); }
@@ -408,12 +608,15 @@ async function pointCard(lat, lon, title = '선택한 지점', note = '') {
 
 function trailCard(t) {
   if (est) return;          // 위치추정 중에는 길을 눌러도 추정 카드를 그대로 둔다
+  if (t.kind === 'cable') return cableCard(t.cable);
   cardSeq++;
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
   if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
+  if (!t.name && t.way) tags.push('<span class="tag info">실제 길 이름이 아니라 가까운 지명으로 붙인 이름</span>');
   const time = [t.up_min && `오르막 ${t.up_min}분`, t.down_min && `내리막 ${t.down_min}분`].filter(Boolean).join(' · ');
-  showCard(`<h2>${esc(t.name || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
+  showCard(`<h2>${esc(t.name || t.way || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>
+    ${t.course ? `<dt>코스</dt><dd>${esc(t.course)}</dd>` : ''}
     ${t.mtn ? `<dt>산</dt><dd>${esc(t.mtn)}</dd>` : ''}
     ${t.len_km ? `<dt>거리</dt><dd>${t.len_km} km</dd>` : ''}
     ${heightRange(t.h) ? `<dt>고도</dt><dd>${heightRange(t.h)}</dd>` : ''}
@@ -444,7 +647,7 @@ function signCard(p) {
 function unknownCard(e) {
   cardSeq++;
   const [south, west, north, east] = e[6].box;
-  showCard(`<h2>${esc(e[0])}</h2><span class="tag warn">정확한 위치 모름</span>
+  showCard(`<h2>${esc(e[0])}</h2><span class="tag warn">정확한 위치 확인 필요</span>
     <p>이 봉우리로 가는 코스는 있지만 봉우리 자리를 확인하지 못했습니다. 빨간 네모 안 어딘가입니다. 지도 글씨에서 같은 이름을 찾아보세요.</p>
     <dl><dt>출처</dt><dd>${srcLine(e[5], 'peak')}</dd></dl>`);
   map?.showRects([{ south, west, north, east }], panelPad());
@@ -454,11 +657,35 @@ function placeCard(p) {
   if (est) { estPlace(p.lat, p.lon, /시종점|시점|종점/.test(p.name ?? '') ? '' : plainWords(p.name ?? '')); return; }
   cardSeq++;
   if (p.kind === 'sign') return signCard(p);
-  const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : '';
+  if (p.kind === 'open') return openCard(p);
+  if (p.kind === 'cable') return cableCard(p.cable);
+  const tags = p.estimated ? '<span class="tag info">추정 위치</span>' : p.kind === 'hoist' ? `<span class="tag info">과거에 헬기 호이스트 구조를 했던 곳${p.rough ? ' · 좌표 어림(약 100m)' : ''}</span><p class="small">지금도 된다는 뜻은 아닙니다. 나무가 자라거나 날씨·장애물에 따라 다릅니다. 최종 판단은 조종사와 지상팀이 합니다.</p>` : '';
   showCard(`<h2>${esc(plainWords(p.name) || KIND[p.kind] || p.kind)}</h2>${tags}<dl>
-    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'entrance' ? (/주차장/.test(p.name) ? '주차장' : '등산로 출발점') : p.kind))}</dd>
+    <dt>종류</dt><dd>${esc(KIND[p.kind] ?? (p.kind === 'heli' ? '헬기장' : p.kind === 'hoist' ? '과거 헬기 구조 지점' : p.kind === 'entrance' ? (/주차장/.test(p.name) ? '주차장' : '등산로 출발점') : p.kind))}</dd>
     ${p.mtn ? `<dt>산</dt><dd>${esc(p.mtn)}</dd>` : ''}
     <dt>출처</dt><dd>${srcLine(p.src, p.kind)}${p.pos_src ? ` · 위치는 ${p.pos_src === 'osm' ? 'OSM' : '국립공원공단'}` : ''}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, plainWords(p.name) || KIND[p.kind] || '지점')}`);
+  fillNear(p.lat, p.lon);
+}
+
+function cableCard(c) {
+  cardSeq++;
+  const [name, la1, lo1, la2, lo2, m, kind, tel] = c;
+  const what = { cable: '케이블카', gondola: '곤도라', lift: '리프트', mono: '모노레일', staff: '직원 전용 삭도', staffmono: '직원 전용 모노레일' }[kind] ?? '케이블카';
+  const note = kind === 'lift' ? '올라갈 때만 탈 수 있습니다.' : /^staff/.test(kind) ? '직원 전용입니다. 운영처와 협의해야 탈 수 있습니다.' : '운행 시간과 날씨에 따라 멈출 수 있습니다. 출동 전에 전화로 확인하세요.';
+  showCard(`<h2>${esc(name)}</h2><span class="tag info">${esc(what)}</span>
+    <p class="small">${note}${/mono/.test(kind) ? ' 지도의 선은 타는 곳과 내리는 곳을 직선으로 이은 것이라 실제 노선과 다를 수 있습니다.' : ''}</p><dl>
+    <dt>길이</dt><dd>약 ${Number(m).toLocaleString('ko-KR')}m</dd>${tel ? `<dt>전화</dt><dd><a href="tel:${esc(tel)}">${esc(tel)}</a></dd>` : ''}
+    <dt>아랫역</dt><dd>${la1.toFixed(5)}, ${lo1.toFixed(5)}</dd><dt>윗역</dt><dd>${la2.toFixed(5)}, ${lo2.toFixed(5)}</dd>
+    <dt>출처</dt><dd>${srcLine('cable')}</dd></dl>${shareRow(la1, lo1, name + ' 아랫역')}`);
+}
+
+function openCard(p) {
+  const kind = p.name.replace(/^트인 땅 · /, '');
+  const what = { 암석지: '바위가 드러난 곳', 묘지: '묘지', 임도: '임도', 미립목지: '나무를 베어 냈거나 아직 자라지 않은 곳', 관목덤불: '키 작은 덤불', 초지: '풀밭' }[kind] ?? '나무가 없는 땅(암석지·묘지 등)';
+  showCard(`<h2>트인 땅(참고)</h2><span class="tag info">임상도상 ${esc(what)}</span>
+    <p class="small">헬기 호이스트가 된다는 뜻은 아닙니다. 지도 자료라 실제와 다를 수 있습니다. 바위·경사·전선은 현장에서 확인하고, 최종 판단은 조종사와 지상팀이 합니다.</p><dl>
+    <dt>종류</dt><dd>${esc(kind)}</dd>${p.area ? `<dt>넓이</dt><dd>약 ${Number(p.area).toLocaleString('ko-KR')}㎡</dd>` : ''}
+    <dt>출처</dt><dd>${srcLine('imsang')}</dd></dl>${nearBox}<dl>${nppnRow(p.lat, p.lon)}${coordRows(p.lat, p.lon)}</dl>${shareRow(p.lat, p.lon, '트인 땅')}`);
   fillNear(p.lat, p.lon);
 }
 
@@ -493,6 +720,10 @@ async function refresh() {
     for (const tr of t.trails) if (!tr.farm && !seen.has(tr.id) && (tr.src !== 'osm' || lvl <= OSM_MAX_LEVEL)) { seen.add(tr.id); trails.push(tr); }
     for (const p of t.points) if (p.kind !== 'spot' || lvl <= 4) points.push(p);
   }
+  cables.forEach((c, i) => {
+    if (Math.max(c[1], c[3]) < b.south || Math.min(c[1], c[3]) > b.north || Math.max(c[2], c[4]) < b.west || Math.min(c[2], c[4]) > b.east) return;
+    const m = cableMarks(c, i); trails.push(m.line); points.push(...m.stations);
+  });
   drawn = { trails, points };
   redraw();
 }
@@ -508,7 +739,7 @@ function legend() {
   const row = l => `<label><input type="checkbox" data-id="${l.id}"${shown[l.id] ? ' checked' : ''}><i class="lg lg-${l.id}" aria-hidden="true"></i>
     <span>${esc(l.name)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></label>`;
   const btn = $('btn-legend'), box = $('legend');
-  const mark = () => { const off = LAYERS.filter(l => !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
+  const mark = () => { const off = LAYERS.filter(l => !l.off && !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
   box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div><h3>길</h3>${LAYERS.slice(0, 3).map(row).join('')}<h3>지점</h3>${LAYERS.slice(3).map(row).join('')}
     <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>
     <p class="lg-src">고도는 지도 자료로 어림한 값입니다. 뾰족한 정상은 10~40m 낮게 나올 수 있습니다.<br>높이 자료: Copernicus DEM © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved</p>`;
@@ -521,11 +752,24 @@ function legend() {
   mark();
 }
 
+let askSeq = 0;
 async function runSearch(text) {
   if (!index.length) { showResults('<div class="r-head">검색 자료를 불러오는 중…</div>'); await indexReady; }
   if (map && !est) map.clearPins();
-  const scope = map && map.level() <= 9 ? { ...map.center(), radiusKm: 20 } : undefined;
-  const r = search(index, text, scope), wide = !!r.wide;
+  // 지금 보는 곳에서 가까운 순. 전국이 보일 만큼 멀리 보고 있으면 내 위치에서 잰다.
+  const seen = map && map.level() <= 9, from = seen ? map.center() : myPos;
+  const scope = seen ? { ...from, radiusKm: 20 } : from ? { lat: from.lat, lon: from.lon } : undefined;
+  const ask = ++askSeq;
+  let pool = index;
+  if (map && navigator.onLine && classify(text).type === 'name' && text.trim()) {
+    showResults('<div class="r-head">찾는 중…</div>');
+    const at = from ?? map.center();
+    // 우리 자료에 없는 봉우리를 카카오에서 보충한다. 늦으면 우리 자료만으로 보여 준다.
+    const more = await Promise.race([map.places(text.trim(), at.lat, at.lon).catch(() => []), new Promise(res => setTimeout(res, 3000, []))]);
+    if (ask !== askSeq) return;
+    pool = withPlaces(index, more);
+  }
+  const r = search(pool, text, scope), wide = !!r.wide;
   if (r.type === 'coord' || r.type === 'nppn') {
     if (!r.point) { showResults('<div class="r-head">번호를 해석하지 못했습니다</div>'); return; }
     if (est) { showResults(''); estCard(); go(r.point.lat, r.point.lon, 5); return; }
@@ -548,7 +792,7 @@ async function runSearch(text) {
     if (map) map.showRects(r.areas, panelPad());
     return;
   }
-  showResults(r.results.length ? listHtml(r.results, wide ? '근처에 같은 이름이 없어 전국에서 찾음' : scope ? '지금 보는 곳 20km 안' : '전국')
+  showResults(r.results.length ? listHtml(r.results, r.mountain ? `${r.mountain} 안에서 찾음 · 가까운 순` : `${wide ? '20km 안에 같은 이름이 없어 전국에서 찾음 · ' : ''}${!scope ? '전국' : `${seen ? '지금 보는 곳' : '내 위치'}에서 가까운 순`}`)
     : '<div class="r-head">찾은 곳이 없습니다</div>');
   showCard('');
   bindResults(r.results);
@@ -558,7 +802,7 @@ function listHtml(results, head) {
   return `<div class="r-head">${esc(head)}</div><ul>${results.map((x, i) => {
     const e = x.entry, extra = e[6] ?? {};
     const label = e[1] === 'course' && extra.course && extra.course !== e[0] ? `${e[0]} — ${extra.course}` : e[0];
-    return `<li><button data-i="${i}"><span class="r-name">${esc(plainWords(label))}</span><span class="r-meta">${esc(KIND[e[1]] ?? e[1])} · ${extra.unknown ? '정확한 위치 모름' : esc(e[4])} <span class="rg" data-i="${i}"></span></span></button></li>`;
+    return `<li><button data-i="${i}"><span class="r-name">${esc(plainWords(label))}</span><span class="r-meta">${[esc(KIND[e[1]] ?? e[1]), extra.unknown ? '정확한 위치 확인 필요' : e[4] !== e[0] && esc(e[4]), x.km !== undefined && !extra.unknown && `<b>${x.km < 1 ? `${Math.round(x.km * 100) * 10}m` : `${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`}</b>`].filter(Boolean).join(' · ')}</span><span class="r-meta rg" data-i="${i}">${esc(extra.addr ?? '')}</span></button></li>`;
   }).join('')}</ul>`;
 }
 
@@ -575,12 +819,17 @@ function bindResults(results) {
     go(e[2], e[3], 4);
   }));
   const seq = ++searchSeq;
-  if (map) results.slice(0, 5).forEach(async (x, i) => {
-    const name = await map.regionName(x.entry[2], x.entry[3]);
-    if (seq !== searchSeq) return;   // 그 사이 다른 검색을 했으면 버린다
-    const span = $('results').querySelector(`.rg[data-i="${i}"]`);
-    if (span && name) span.textContent = '· ' + name;
-  });
+  // 주소는 여섯 곳씩 나눠 물어 위에서부터 채운다.
+  let next = 0;
+  const fill = async () => {
+    while (next < results.length && seq === searchSeq) {
+      const i = next++, e = results[i].entry;
+      if (e[6]?.addr || e[6]?.unknown) continue;
+      const name = await map.regionName(e[2], e[3]), span = $('results').querySelector(`.rg[data-i="${i}"]`);
+      if (seq === searchSeq && span && name) span.textContent = name;   // 그 사이 다른 검색을 했으면 버린다
+    }
+  };
+  if (map) for (let n = 0; n < 6; n++) fill();
 }
 
 const satellite = on => { $('btn-sat').setAttribute('aria-pressed', on); map?.setSatellite(on); };
@@ -612,6 +861,7 @@ function buttons() {
       },
     });
   });
+  $('live').addEventListener('click', () => { if (live || rooms.length) liveCard(); else $('live').hidden = true; });
   $('btn-ask').addEventListener('click', () => { stopEst(); askCard(); });
   $('btn-est').addEventListener('click', () => { if (est) { stopEst(); map?.clearPins(); showCard(''); } else startEst(); });
   $('btn-vw').addEventListener('click', e => {
@@ -669,7 +919,9 @@ async function main() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // 지도를 먼저 띄우고, 큰 검색 색인은 뒤에서 받는다.
   indexReady = fetch('data/index.json').then(r => r.json()).then(idx => { index = idx; });
-  helisReady = fetch('data/heli.json').then(r => r.json()).then(h => { helis = h; }).catch(() => {});
+  fetch('data/cable.json').then(r => r.json()).then(c => { cables = c; }).catch(() => {});
+  helisReady = Promise.all([fetch('data/heli.json').then(r => r.json()).then(h => { helis = h; }).catch(() => {}),
+    fetch('data/hoist.json').then(r => r.json()).then(h => { hoists = h.map(([lat, lon, rough]) => ['과거 헬기 구조 지점', lat, lon, '', rough]); }).catch(() => {})]);
   manifest = await fetch('data/manifest.json').then(r => r.json());
   tileSet = new Set(manifest.tiles);
   const at = lastView();
@@ -693,7 +945,7 @@ async function main() {
   });
   hold = onHold($('map'), markPlace);
   holdHint();
-  openLink();
+  if (!openLink() || !live) try { const s = JSON.parse(saved('sanak-live')); if (LIVE_DB && isRoom(s.id)) { joinLive(s.id); live.show = false; } } catch { /* 이어 볼 방 없음 */ }
   refresh();
 }
 

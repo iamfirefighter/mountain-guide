@@ -2,26 +2,64 @@
 import { follow } from './gps.js';
 import { encode } from './nppn.js';
 import { formats } from './coord.js';
-import { parseAsk, replyText, smsHref } from './ask.js';
+import { parseAsk, parseRoom, replyText, smsHref } from './ask.js';
+import { LIVE_DB } from './config.js';
+import { sharer, room, people, ago } from './live.js';
+import { away } from './rescue.js';
 
-const $ = id => document.getElementById(id), phone = parseAsk(location.hash);
-let fix = null, at = null, stop = null, waiting = false;
+const $ = id => document.getElementById(id), phone = parseAsk(location.hash), roomNo = LIVE_DB && parseRoom(location.hash);
+let fix = null, at = null, stop = null, waiting = false, share = null;
 
 function start() {
   stop?.(); $('again').hidden = true;
-  stop = follow(navigator.geolocation, {
-    onFix(f) {
-      fix = f; at = new Date();
-      const n = encode(f.lat, f.lon), rough = f.acc > 100;
-      $('where').hidden = false;
-      $('nppn').textContent = n ? `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}` : '격자 밖';
-      $('dd').textContent = formats(f.lat, f.lon).dd;
-      $('acc').textContent = `오차 약 ${f.acc}m`; $('acc').className = rough ? 'bad' : '';
-      $('status').textContent = rough ? '아직 정확하지 않습니다. 하늘이 보이는 곳에서 잠시 기다리면 더 정확해집니다. 급하면 바로 보내세요.'
-        : '위치를 찾았습니다. 아래 파란 버튼을 눌러 주세요.';
-      if (waiting) { waiting = false; send(); }
-    },
-    onStatus(text, stopped) { if (!fix || stopped) $('status').textContent = text; $('again').hidden = !stopped; },
+  stop = follow(navigator.geolocation, { onFix: showFix, onStatus: showStatus });
+}
+function showFix(f) {
+  fix = f; at = new Date();
+  const n = encode(f.lat, f.lon), rough = f.acc > 100;
+  $('where').hidden = false;
+  $('nppn').textContent = n ? `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}` : '격자 밖';
+  $('dd').textContent = formats(f.lat, f.lon).dd;
+  $('acc').textContent = `오차 약 ${f.acc}m`; $('acc').className = rough ? 'bad' : '';
+  $('status').textContent = rough ? '아직 정확하지 않습니다. 하늘이 보이는 곳에서 잠시 기다리면 더 정확해집니다. 급하면 바로 보내세요.'
+    : share ? '위치를 찾았습니다.' : '위치를 찾았습니다. 아래 파란 버튼을 눌러 주세요.';
+  if (waiting) { waiting = false; send(); }
+}
+function showStatus(text, stopped) { if (!fix || stopped) $('status').textContent = text; $('again').hidden = !stopped; }
+
+// 방 번호가 있는 링크: 허용하면 바로 구조대 지도에 올리고, 화면이 켜져 있는 동안 3분마다 다시 올린다.
+function startLive() {
+  const r = room(LIVE_DB, roomNo), box = $('live');
+  let team = '', clock = null, sentAt = 0;
+  const say = (text, bad = false) => { box.hidden = false; box.textContent = text; box.className = bad ? 'bad' : ''; };
+  const sent = () => say(`구조대에 위치가 전달됐습니다(${ago(sentAt, Date.now())}). ${team} 안전한 곳에서 기다려 주세요.`.replace('  ', ' '));
+  const over = text => { clearInterval(clock); clearInterval(mates); share = null; $('stop').hidden = true; $('how').textContent = '버튼을 눌러야만 위치가 전해집니다.'; $('send').textContent = '내 위치 보내기'; say(text); };
+  async function look() {
+    if (!sentAt) return;
+    try {
+      const state = await r.read();
+      if (!share) return;
+      if (!state) { share.stop(false); over('상황이 종료되어 위치 공유를 멈췄습니다.'); return; }
+      const far = fix && people(state).team.map(p => away(fix.lat, fix.lon, p.lat, p.lon)).sort((a, b) => a.m - b.m)[0];
+      team = far ? `가장 가까운 구조대는 직선으로 ${far.text}에 있습니다.` : '';
+      if (!box.className) sent();
+    } catch { /* 신호가 없으면 다음에 다시 본다 */ }
+  }
+  $('how').textContent = "위치를 '허용'하면 구조대에 바로 전해지고, 화면을 켜 둔 동안 3분마다 다시 보냅니다. 배터리를 아끼려면 화면을 꺼도 됩니다. 마지막 위치는 구조대 지도에 남고, 상황이 끝나면 지웁니다.";
+  $('send').textContent = '문자로도 보내기'; $('stop').hidden = false;
+  share = sharer(navigator.geolocation, {
+    put: f => r.put('person', f), clear: () => r.remove('person'), onFix: showFix, onStatus: showStatus,
+    onState(s, e) { if (s === 'sent') { const first = !sentAt; sentAt = Date.now(); sent(); if (first) look(); } else if (e.status === 401 && !sentAt) say('위치 공유가 끝났거나 아직 준비되지 않은 링크입니다. 파란 버튼을 눌러 문자로 보내 주세요.', true); else say('아직 구조대에 전달되지 않았습니다. 계속 다시 보냅니다. 급하면 파란 버튼을 눌러 문자로 보내 주세요.', true); },
+  });
+  clock = setInterval(() => share?.tick(), 15000);
+  const mates = setInterval(look, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) share?.tick(); });
+  $('stop').addEventListener('click', async () => {
+    if (!share || !confirm('구조대 지도에서 내 위치가 지워집니다. 멈출까요?')) return;
+    const s = share;
+    over('위치를 지우는 중입니다.');
+    try { await s.stop(true); say('위치 공유를 멈추고 내 위치를 지웠습니다.'); }
+    catch { say('공유는 멈췄지만 신호가 약해 마지막 위치를 지우지 못했습니다.', true); }
   });
 }
 
@@ -29,7 +67,7 @@ $('send').addEventListener('click', () => {
   if (fix) return send();
   waiting = true;                // 위치가 잡히는 대로 이어서 보낸다
   $('done').textContent = '위치를 찾는 중입니다. 찾으면 바로 이어집니다.';
-  if (!$('again').hidden) start();
+  if (!$('again').hidden) again();
 });
 
 async function send() {
@@ -43,5 +81,6 @@ async function send() {
   try { await navigator.clipboard.writeText(text); $('done').textContent = '복사했습니다. 받은 문자에 답장으로 붙여 넣어 주세요.'; }
   catch { $('done').textContent = '문자로 위의 번호를 적어 보내 주세요.'; }
 }
-$('again').addEventListener('click', start);
-start();
+const again = () => { if (share) { $('again').hidden = true; share.again(); } else start(); };
+$('again').addEventListener('click', again);
+if (roomNo) startLive(); else start();

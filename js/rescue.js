@@ -15,6 +15,12 @@ export function nearest(rows, lat, lon, count, maxKm) {
     .filter(r => r.m <= maxKm * 1000).sort((a, b) => a.m - b.m).slice(0, count);
 }
 
+// 과거 헬기 구조 지점: 1km 안에 몇 곳인지와 가까운 3곳. 1km 안에 없으면 3km 안 가장 가까운 1곳.
+export function hoistsNear(rows, lat, lon) {
+  const close = nearest(rows, lat, lon, Infinity, 1);
+  return { within1km: close.length, rows: close.length ? close.slice(0, 3) : nearest(rows, lat, lon, 1, 3) };
+}
+
 // 가까운 순으로 고르되, 이미 고른 곳에서 gapM 안에 있는 것은 같은 곳으로 보고 건너뛴다.
 export function apart(rows, lat, lon, count, gapM) {
   const out = [];

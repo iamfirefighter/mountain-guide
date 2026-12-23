@@ -1,19 +1,24 @@
-// 구조대상자에게 위치를 묻는 문자와, 구조대상자가 돌려보내는 답장. 서버를 거치지 않는다.
+// 구조대상자에게 위치를 묻는 문자와, 구조대상자가 돌려보내는 답장. 방 번호(r)가 있으면 위치공유(live.js)도 한다.
 import { encode } from './nppn.js';
 import { formats } from './coord.js';
 import { makeLink } from './share.js';
+import { isRoom } from './live.js';
 
 export const cleanPhone = s => { const d = (s ?? '').replace(/[\s()-]/g, ''); return /^0\d{7,11}$/.test(d) ? d : ''; };
 const home = href => new URL('./', href.split(/[?#]/)[0]).href;
 
 // 답장 받을 번호는 # 뒤에 적는다(# 뒤는 서버로 보내지지 않는다).
-export function askLink(href, phone) {
-  const p = cleanPhone(phone);
-  return `${home(href)}here.html${p ? `#t=${p}` : ''}`;
+export function askLink(href, phone, room = '') {
+  const p = cleanPhone(phone), q = [room && `r=${room}`, p && `t=${p}`].filter(Boolean).join('&');
+  return `${home(href)}here.html${q && `#${q}`}`;
 }
-export const parseAsk = hash => cleanPhone(/^#t=(.*)$/.exec(hash ?? '')?.[1]);
+export const parseAsk = hash => cleanPhone(/[#&]t=([^&]*)/.exec(hash ?? '')?.[1]);
+export const parseRoom = hash => { const id = /[#&]r=([^&]*)/.exec(hash ?? '')?.[1]; return isRoom(id) ? id : ''; };
 
-export const askText = url => `구조를 위해 지금 계신 위치를 확인하려고 합니다.
+export const askText = (url, live) => live ? `[119 산악구조] 구조를 위해 지금 계신 위치를 확인하려고 합니다.
+1. 아래 링크를 누르고 위치를 '허용'해 주세요.
+2. 허용하면 위치가 구조대 지도에 바로 표시되고, 화면을 켜 둔 동안 3분마다 다시 보냅니다.
+${url}` : `구조를 위해 지금 계신 위치를 확인하려고 합니다.
 1. 아래 링크를 누르고 위치를 '허용'해 주세요.
 2. 파란 '내 위치 보내기' 버튼을 눌러 주세요.
 ${url}`;
