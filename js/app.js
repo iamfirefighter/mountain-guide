@@ -13,6 +13,8 @@ import { askLink, askText, cleanPhone, smsHref } from './ask.js';
 import { remember, forget, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
+import { recorder } from './record-ui.js';
+import { hm } from './record.js';
 import { watchNight } from './night.js';
 import { network } from './walk.js';
 import { askedCables, cableWays, osmStarts, walkable, rank, isStart, wayText, carTimes, roadEnd, byRoad, spend } from './ways.js';
@@ -30,7 +32,7 @@ const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geums
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
-let hold = null, cables = [], helis = [], hoists = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
+let rec = null, hold = null, cables = [], helis = [], hoists = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -855,13 +857,27 @@ function buttons() {
         if ($('gps-alt')) putAlt();
       },
       onStatus(text, stopped) {
+        if (stopped) btn.setAttribute('aria-pressed', false);
+        if (rec.busy()) return;       // 기록을 쓰는 중에는 카드를 바꾸지 않는다
         cardSeq++;
         showCard(`<h2>내 위치</h2><p>${esc(text)}</p>`);
-        if (stopped) btn.setAttribute('aria-pressed', false);
       },
     });
   });
   $('live').addEventListener('click', () => { if (live || rooms.length) liveCard(); else $('live').hidden = true; });
+  // 그림 1용: 발견 자리를 위성 전체 화면으로. 사용자가 휴대폰으로 캡처한다(카카오 표시는 가리지 않는다).
+  const look = (e, done) => {
+    if (!map || $('btn-sat').hidden) return '위성지도는 인터넷이 될 때만 볼 수 있습니다. 신호가 잡히면 앱을 껐다 켠 뒤 다시 누르세요. 기록은 남아 있습니다.';
+    const was = $('btn-sat').getAttribute('aria-pressed') === 'true';
+    document.body.classList.add('shot'); showCard('');
+    $('shot').querySelector('p').textContent = `구조대상자 위치 · ${hm(e.at)}${e.nppn ? ` · 국가지점번호 ${e.nppn}` : ''}${e.alt ? ` · 고도 ${e.alt}` : ''}`;
+    $('shot').hidden = false; satellite(true); map.resize(); map.clearPins(); map.pin(e.lat, e.lon, '구조대상자'); map.panTo(e.lat, e.lon, 3);
+    $('shot').querySelector('button').onclick = () => { $('shot').hidden = true; document.body.classList.remove('shot'); satellite(was); map.resize(); map.clearPins(); done(); };
+    return '';
+  };
+  rec = recorder({ look, box: $('card'), show: showCard, esc, sendText, nppn: (lat, lon) => spaced(encode(lat, lon)),
+    alt: async (lat, lon, gps) => heightText(nearestTrail(await nearbyTiles(lat, lon), lat, lon), gps) });
+  $('btn-rec').addEventListener('click', () => { stopEst(); cardSeq++; showResults(''); rec.show(); });
   $('btn-ask').addEventListener('click', () => { stopEst(); askCard(); });
   $('btn-est').addEventListener('click', () => { if (est) { stopEst(); map?.clearPins(); showCard(''); } else startEst(); });
   $('btn-vw').addEventListener('click', e => {

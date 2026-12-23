@@ -212,6 +212,7 @@ export function createSimpleMap(el, { center, level }) {
     level: () => Math.round(v.level),
     bounds: () => viewBounds(v),
     onIdle(cb) { onIdleCb = cb; },
+    resize() {},
     onClick(cb) { onMap = cb; },
     panTo(lat, lon, lvl, { left = 0, bottom = 0 } = {}) {
       v = { ...v, lat, lon, level: clampLevel(lvl ?? v.level) };

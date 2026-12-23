@@ -43,6 +43,7 @@ export async function createMap(el, { key, center, level }) {
   return {
     center() { const c = map.getCenter(); return { lat: c.getLat(), lon: c.getLng() }; },
     level: () => map.getLevel(),
+    resize() { map.relayout(); },
     bounds() {
       const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
       return { south: sw.getLat(), west: sw.getLng(), north: ne.getLat(), east: ne.getLng() };

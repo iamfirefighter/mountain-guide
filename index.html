@@ -8,32 +8,34 @@
 <link rel="manifest" href="site.webmanifest">
 <link rel="icon" href="icons/icon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/apple-180.png">
-<link rel="stylesheet" href="css/app.css?v=50">
+<link rel="stylesheet" href="css/app.css?v=51">
 <script type="importmap">
 {"imports": {
-  "./js/app.js": "./js/app.js?v=50",
-  "./js/ask.js": "./js/ask.js?v=50",
-  "./js/config.js": "./js/config.js?v=50",
-  "./js/coord.js": "./js/coord.js?v=50",
-  "./js/courses.js": "./js/courses.js?v=50",
-  "./js/gps.js": "./js/gps.js?v=50",
-  "./js/guess.js": "./js/guess.js?v=50",
-  "./js/here.js": "./js/here.js?v=50",
-  "./js/hold.js": "./js/hold.js?v=50",
-  "./js/korean.js": "./js/korean.js?v=50",
-  "./js/layers.js": "./js/layers.js?v=50",
-  "./js/live.js": "./js/live.js?v=50",
-  "./js/map.js": "./js/map.js?v=50",
-  "./js/night.js": "./js/night.js?v=50",
-  "./js/nppn.js": "./js/nppn.js?v=50",
-  "./js/rescue.js": "./js/rescue.js?v=50",
-  "./js/route.js": "./js/route.js?v=50",
-  "./js/search.js": "./js/search.js?v=50",
-  "./js/share.js": "./js/share.js?v=50",
-  "./js/simple-map.js": "./js/simple-map.js?v=50",
-  "./js/tiles.js": "./js/tiles.js?v=50",
-  "./js/walk.js": "./js/walk.js?v=50",
-  "./js/ways.js": "./js/ways.js?v=50"
+  "./js/app.js": "./js/app.js?v=51",
+  "./js/ask.js": "./js/ask.js?v=51",
+  "./js/config.js": "./js/config.js?v=51",
+  "./js/coord.js": "./js/coord.js?v=51",
+  "./js/courses.js": "./js/courses.js?v=51",
+  "./js/gps.js": "./js/gps.js?v=51",
+  "./js/guess.js": "./js/guess.js?v=51",
+  "./js/here.js": "./js/here.js?v=51",
+  "./js/hold.js": "./js/hold.js?v=51",
+  "./js/korean.js": "./js/korean.js?v=51",
+  "./js/layers.js": "./js/layers.js?v=51",
+  "./js/live.js": "./js/live.js?v=51",
+  "./js/map.js": "./js/map.js?v=51",
+  "./js/night.js": "./js/night.js?v=51",
+  "./js/nppn.js": "./js/nppn.js?v=51",
+  "./js/record.js": "./js/record.js?v=51",
+  "./js/record-ui.js": "./js/record-ui.js?v=51",
+  "./js/rescue.js": "./js/rescue.js?v=51",
+  "./js/route.js": "./js/route.js?v=51",
+  "./js/search.js": "./js/search.js?v=51",
+  "./js/share.js": "./js/share.js?v=51",
+  "./js/simple-map.js": "./js/simple-map.js?v=51",
+  "./js/tiles.js": "./js/tiles.js?v=51",
+  "./js/walk.js": "./js/walk.js?v=51",
+  "./js/ways.js": "./js/ways.js?v=51"
 }}
 </script>
 </head>
@@ -56,6 +58,7 @@
   <p id="hint" class="hint" hidden>확대하면 등산로가 보입니다</p>
   <p id="hold-hint" class="hint hold-hint" hidden>지도를 길게 누르면 위치가 찍힙니다</p>
   <div id="legend" class="legend" hidden></div>
+  <div id="shot" class="shot-bar" hidden><p></p><button type="button">캡처했으면 닫기</button></div>
   <div class="tools" role="group" aria-label="지도 모양">
     <button id="btn-sat" type="button" title="위성지도" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.7 6.3l2.6-2.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4l-2.6 2.6a1 1 0 0 1-1.4 0L3.7 7.7a1 1 0 0 1 0-1.4M6 10l-3 3 3 3 3-3M10 6l3-3 3 3-3 3M12 12l1.5 1.5M14.5 17a2.5 2.5 0 0 0 2.5-2.5M15 21a6 6 0 0 0 6-6"/></svg><span>위성</span></button>
     <button id="btn-legend" type="button" title="지도에 표시할 것 고르기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4L4 8l8 4 8-4-8-4M4 12l8 4 8-4M4 16l8 4 8-4"/></svg><span>표시</span></button>
@@ -66,8 +69,9 @@
 <nav class="bar" aria-label="위치"><div>
   <button id="btn-gps" type="button" title="내 위치 따라가기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v2M12 20v2M20 12h2M2 12h2"/></svg><span>내위치</span></button>
   <button id="btn-est" type="button" title="출발한 곳과 시각으로 지금쯤 있을 곳 추정" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M11 7v4l3 2M16.5 16.5L21 21"/></svg><span>위치추정</span></button>
+  <button id="btn-rec" type="button" title="출동 시각·메모·사진 기록"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17H6zM9 2h6v4H9zM9 11h6M9 15h6"/></svg><span>기록</span></button>
   <button id="btn-ask" type="button" class="ask" title="구조대상자에게 위치 요청 보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg><span>위치요청</span></button>
 </div></nav>
-<script type="module" src="js/app.js?v=50"></script>
+<script type="module" src="js/app.js?v=51"></script>
 </body>
 </html>
