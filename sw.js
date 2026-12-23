@@ -1,6 +1,6 @@
 // 서비스워커: 앱 파일은 설치 때 저장. 네트워크 먼저, 안 되거나 WAIT_MS 넘게 늦으면 저장본.
 // 카카오 지도는 저장하지 않는다. 신호가 없으면 화면이 간이 지도(js/simple-map.js)로 바꿔 그린다.
-const APP = 'sanak-app-v51', DATA = 'sanak-data', WAIT_MS = 5000;
+const APP = 'sanak-app-v52', DATA = 'sanak-data', WAIT_MS = 5000;
 // 파일 주소마다 판 번호(?v=)를 붙여 옛 파일과 새 파일이 섞이지 않게 한다. 올릴 때 이 번호와
 // index.html·here.html의 번호를 함께 올린다(build/bump.py). 맞지 않으면 시험이 실패한다.
 const V = APP.split('-v')[1];

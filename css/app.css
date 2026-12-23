@@ -190,7 +190,7 @@ main{flex:1;position:relative;min-height:0}
 :is(.rec-steps,.rec-end,.rec-form div) button,.rec-more>*{min-height:56px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font-size:15px;font-weight:700;line-height:1.25;word-break:keep-all}
 .rec-steps button.done{background:var(--green-bg);color:var(--green);border-color:var(--green)}
 .rec-steps small{display:block;font-size:13px}
-.rec-more{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.rec-more{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .rec-more label{position:relative;display:grid;place-items:center;cursor:pointer}
 .rec-more input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:0;cursor:pointer}
 .rec-more label:focus-within{outline:3px solid #ffb648;outline-offset:-3px}
@@ -211,9 +211,9 @@ main{flex:1;position:relative;min-height:0}
 :is(.rec-form div,.rec-end) button{flex:1;min-height:46px;background:var(--paper)}
 .rec-end [data-do=wipe],.rec-form [data-do=drop]{color:var(--red)}
 .rec-send,.rec-file{width:100%;min-height:54px;margin-top:12px;border:0;border-radius:8px;background:var(--act);color:var(--on-act);font-size:17px;font-weight:700}
-.rec-file{margin:8px 0 16px;border:1px solid var(--line);background:var(--paper);color:var(--blue)}
+.rec-end{margin-top:16px}
+.rec-file{margin-top:8px;border:1px solid var(--line);background:var(--paper);color:var(--blue)}
 @media (max-width:480px){.bar>div{gap:6px;padding:8px 6px}.bar button{flex-direction:column;gap:2px;font-size:14px}}
-.rec-more.two{grid-template-columns:1fr 1fr}
 .rec-h{font-size:16px;margin:16px 0 6px}
 .rec-figs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rec-figs>div{padding:8px;border:1px solid var(--line);border-radius:8px;font-size:14px}
