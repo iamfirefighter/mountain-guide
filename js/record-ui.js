@@ -60,9 +60,9 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       <p class="rec-msg" role="status">${esc(msg)}</p>
       ${rows ? `<ol class="rec-list">${rows}</ol>
       <h3 class="rec-h">보고서 그림</h3>
-      <div class="rec-figs"><div><img id="rec-f1" alt="그림 1" hidden><b>그림 1 구조대상자 위치</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '위성으로 보기 → 화면 캡처 → 캡처한 사진 넣기' : "'구조대상자 발견'을 누르면 그 자리를 띄웁니다."}</small></div>
+      <div class="rec-figs"><div><img id="rec-f1" alt="그림 1" hidden><b>그림 1 구조대상자 위치</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '아래 버튼을 누르고 화면을 캡처하세요.' : "'구조대상자 발견'을 누르면 그 자리를 띄웁니다."}</small></div>
         <div><img id="rec-f2" alt="그림 2" hidden><b>그림 2 현장 사진</b><small>${log.fig2 ? esc(photoName(log, log.fig2)) : '위 목록의 사진을 누르고 고르세요.'}</small></div></div>
-      <div class="rec-more"><button type="button" data-do="look"${foundAt(log) ? '' : ' disabled'}>위성으로 보기</button><label>${log.fig1 ? '다른 사진으로 바꾸기' : '캡처한 사진 넣기'}<input type="file" accept="image/*" data-fig1></label></div>
+      <div class="rec-more"><button type="button" data-do="look"${foundAt(log) ? '' : ' disabled'}>${log.fig1 ? '그림 1 다시 만들기' : '그림 1 만들기'}</button><label>앨범에서 고르기<input type="file" accept="image/*" data-fig1></label></div>
       <button type="button" class="rec-send" data-do="mail">글과 사진 보내기 (메일·카톡)</button>
       <button type="button" class="rec-file" data-do="text">글만 보내기</button>
       <button type="button" class="rec-file" data-do="zip">글과 사진 파일로 저장</button>` : ''}
@@ -161,7 +161,7 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
     }
     if (act === 'drop' && confirm('이 줄을 지울까요? 되돌릴 수 없습니다.')) { edit(l => drop(l, id)); cutPhoto(id); open = ''; render('지웠습니다.'); }
     if (act === 'fig2') { const ok = edit(l => { const n = { ...l, fig2: id }; if (l.fig2 === id) delete n.fig2; return n; }); if (ok) { open = ''; render(cur().fig2 ? '그림 2로 골랐습니다.' : '그림 2를 취소했습니다.'); } }
-    if (act === 'look') { const why = look(foundAt(cur()), () => { open = ''; render(); box.querySelector('.rec-h')?.scrollIntoView({ block: 'start' }); }); if (why) { say(why); box.querySelector('.rec-msg').scrollIntoView({ block: 'center' }); } }
+    if (act === 'look') { const why = look(foundAt(cur()), () => { open = ''; render(); box.querySelector('.rec-h')?.scrollIntoView({ block: 'start' }); box.querySelector('[data-fig1]')?.click(); }); if (why) { say(why); box.querySelector('.rec-msg').scrollIntoView({ block: 'center' }); } }
     if (act === 'mail') mail();
     if (act === 'text') sendText(toText(cur()), say);
     if (act === 'zip') saveZip().catch(() => say('파일로 저장하지 못했습니다. 글로 보내기를 쓰세요.'));
