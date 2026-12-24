@@ -865,7 +865,7 @@ function buttons() {
     });
   });
   $('live').addEventListener('click', () => { if (live || rooms.length) liveCard(); else $('live').hidden = true; });
-  // 그림 1용: 발견 자리를 위성 전체 화면으로. 사용자가 휴대폰으로 캡처한다(카카오 표시는 가리지 않는다).
+  // 위치도용: 발견 자리를 위성 전체 화면으로. 사용자가 휴대폰으로 캡처한다(카카오 표시는 가리지 않는다).
   const look = (e, done) => {
     if (!map || $('btn-sat').hidden) return '위성지도는 인터넷이 될 때만 볼 수 있습니다. 신호가 잡히면 앱을 껐다 켠 뒤 다시 누르세요. 기록은 남아 있습니다.';
     const was = $('btn-sat').getAttribute('aria-pressed') === 'true';

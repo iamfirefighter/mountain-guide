@@ -15,7 +15,7 @@ export function drop(log, id) {
   if (n.fig2 === id) delete n.fig2;
   return n;
 }
-// 보고서 그림: 그림 1 = 구조대상자 위치(위성 화면 캡처, 시간표에는 안 넣음), 그림 2 = 현장 사진 중 고른 한 장의 id
+// 보고서 그림: 위치도(fig1) = 구조대상자 위치(위성 화면 캡처, 시간표에는 안 넣음), 현장사진(fig2) = 사진 중 고른 한 장의 id
 export const FOUND = '구조대상자 발견';
 export const setFig1 = (log, { id, at }) => ({ ...log, fig1: { id, at } });
 export const foundAt = log => inOrder(log).filter(e => e.what === FOUND && Number.isFinite(e.lat)).at(-1);
@@ -50,7 +50,7 @@ export function fromInput(v, now) {
 }
 
 export function photoName(log, id) {
-  if (log.fig1?.id === id) return '그림1_위치.jpg';
+  if (log.fig1?.id === id) return '위치도.jpg';
   const list = inOrder(log).filter(e => e.photo), i = list.findIndex(e => e.id === id);
   return i < 0 ? '' : `사진${two(i + 1)}_${hm(list[i].at).replace(':', '')}.jpg`;
 }
@@ -67,8 +67,8 @@ export function toText(log) {
   }
   const two = log.fig2 && photoName(log, log.fig2);
   if (log.fig1 || two) out.push('');
-  if (log.fig1) out.push(`그림 1 구조대상자 위치: ${photoName(log, log.fig1.id)}`);
-  if (two) out.push(`그림 2 현장 사진: ${two}`);
+  if (log.fig1) out.push(`구조대상자 위치도: ${photoName(log, log.fig1.id)}`);
+  if (two) out.push(`현장사진: ${two}`);
   return out.join('\n');
 }
 

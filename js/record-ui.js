@@ -50,8 +50,8 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       const spot = e.nppn ? `${esc(e.nppn)}${e.alt ? ` · 고도 ${esc(e.alt)}` : ''}${e.acc > 50 ? ` · 오차 약 ${e.acc}m` : ''}` : e.finding && Date.now() - e.at < PLACE_MS + 10000 ? '위치 잡는 중…' : e.finding || e.noPlace ? '위치 못 잡음' : '';
       const form = open !== e.id ? '' : `<div class="rec-form"><label>시각<input type="datetime-local" class="rec-time" value="${localInput(e.at)}"></label>
         <label>메모<textarea class="rec-note" rows="2" maxlength="500" placeholder="예) 발목 부목 고정">${esc(e.note)}</textarea></label>
-        ${e.photo ? `<button type="button" class="rec-pick2" data-do="fig2" aria-pressed="${log.fig2 === e.id}">${log.fig2 === e.id ? '그림 2로 골랐음 (누르면 취소)' : '보고서 그림 2로 쓰기'}</button>` : ''}<div><button type="button" data-do="save">저장</button><button type="button" data-do="drop">지우기</button></div></div>`;
-      return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${log.fig2 === e.id ? ' <em>그림 2</em>' : ''}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
+        ${e.photo ? `<button type="button" class="rec-pick2" data-do="fig2" aria-pressed="${log.fig2 === e.id}">${log.fig2 === e.id ? '현장사진으로 골랐음 (누르면 취소)' : '보고서 현장사진으로 쓰기'}</button>` : ''}<div><button type="button" data-do="save">저장</button><button type="button" data-do="drop">지우기</button></div></div>`;
+      return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${log.fig2 === e.id ? ' <em>현장사진</em>' : ''}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
     }).join('');
     const pick = store.logs.length < 2 ? '' : `<label class="rec-pick">보는 기록 <select>${[...store.logs].reverse().map(l => `<option value="${esc(l.id)}"${l.id === store.cur ? ' selected' : ''}>${esc(day(inOrder(l)[0]?.at ?? l.at))} ${hm(inOrder(l)[0]?.at ?? l.at)} · ${l.entries.length}건</option>`).join('')}</select></label>`;
     show(`<div id="rec"><h2>출동 기록</h2><p class="small">누르면 그 시각이 적힙니다. 이 휴대폰에만 저장됩니다.</p>${pick}
@@ -60,9 +60,9 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       <p class="rec-msg" role="status">${esc(msg)}</p>
       ${rows ? `<ol class="rec-list">${rows}</ol>
       <h3 class="rec-h">보고서 그림</h3>
-      <div class="rec-figs"><div><img id="rec-f1" alt="그림 1" hidden><b>그림 1 구조대상자 위치</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '아래 버튼을 누르고 화면을 캡처하세요.' : "'구조대상자 발견'을 누르면 그 자리를 띄웁니다."}</small></div>
-        <div><img id="rec-f2" alt="그림 2" hidden><b>그림 2 현장 사진</b><small>${log.fig2 ? esc(photoName(log, log.fig2)) : '위 목록의 사진을 누르고 고르세요.'}</small></div></div>
-      <div class="rec-more"><button type="button" data-do="look"${foundAt(log) ? '' : ' disabled'}>${log.fig1 ? '그림 1 다시 만들기' : '그림 1 만들기'}</button><label>앨범에서 고르기<input type="file" accept="image/*" data-fig1></label></div>
+      <div class="rec-figs"><div><img id="rec-f1" alt="위치도" hidden><b>위치도</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '아래 버튼을 누르고 화면을 캡처하세요.' : "'구조대상자 발견'을 누르면 그 자리를 띄웁니다."}</small></div>
+        <div><img id="rec-f2" alt="현장사진" hidden><b>현장사진</b><small>${log.fig2 ? esc(photoName(log, log.fig2)) : '위 목록의 사진을 누르고 고르세요.'}</small></div></div>
+      <div class="rec-more"><button type="button" data-do="look"${foundAt(log) ? '' : ' disabled'}>${log.fig1 ? '위치도 다시 넣기' : '위치도 넣기'}</button><label>앨범에서 고르기<input type="file" accept="image/*" data-fig1></label></div>
       <button type="button" class="rec-send" data-do="mail">글과 사진 보내기 (메일·카톡)</button>
       <button type="button" class="rec-file" data-do="text">글만 보내기</button>
       <button type="button" class="rec-file" data-do="zip">글과 사진 파일로 저장</button>` : ''}
@@ -113,9 +113,9 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
   async function addFig1(file) {
     const id = newId(), logId = store.cur, old = cur().fig1?.id;
     say('그림 저장 중…');
-    try { await putPhoto(id, await shrink(file)); } catch { say('그림 1을 저장하지 못했습니다.'); return; }
+    try { await putPhoto(id, await shrink(file)); } catch { say('위치도를 저장하지 못했습니다.'); return; }
     if (editIn(logId, l => setFig1(l, { id, at: Date.now() })) && old) cutPhoto(old);
-    open = ''; if (here()) render('그림 1을 넣었습니다.');
+    open = ''; if (here()) render('위치도를 넣었습니다.');
   }
   // 공유 창을 띄우기만 한다. 받는 사람과 보내기는 사용자가 메일·카톡에서 직접 누른다.
   // 누른 직후에 띄워야 휴대폰이 허락하므로, 사진은 화면을 그릴 때 읽어 둔 것을 쓴다.
@@ -160,7 +160,7 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       const ok = edit(l => change(l, id, { at, note: li.querySelector('.rec-note').value.trim() })); if (ok) { open = ''; render('고쳤습니다.'); }
     }
     if (act === 'drop' && confirm('이 줄을 지울까요? 되돌릴 수 없습니다.')) { edit(l => drop(l, id)); cutPhoto(id); open = ''; render('지웠습니다.'); }
-    if (act === 'fig2') { const ok = edit(l => { const n = { ...l, fig2: id }; if (l.fig2 === id) delete n.fig2; return n; }); if (ok) { open = ''; render(cur().fig2 ? '그림 2로 골랐습니다.' : '그림 2를 취소했습니다.'); } }
+    if (act === 'fig2') { const ok = edit(l => { const n = { ...l, fig2: id }; if (l.fig2 === id) delete n.fig2; return n; }); if (ok) { open = ''; render(cur().fig2 ? '현장사진으로 골랐습니다.' : '현장사진을 취소했습니다.'); } }
     if (act === 'look') { const why = look(foundAt(cur()), () => { open = ''; render(); box.querySelector('.rec-h')?.scrollIntoView({ block: 'start' }); box.querySelector('[data-fig1]')?.click(); }); if (why) { say(why); box.querySelector('.rec-msg').scrollIntoView({ block: 'center' }); } }
     if (act === 'mail') mail();
     if (act === 'text') sendText(toText(cur()), say);
