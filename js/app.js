@@ -9,7 +9,7 @@ import { follow } from './gps.js';
 import { formats } from './coord.js';
 import { LAYERS, restore, store, filter, hazard, cableMarks } from './layers.js';
 import { makeLink, parseLink, message, cardText, driveLink } from './share.js';
-import { askLink, askText, cleanPhone, smsHref } from './ask.js';
+import { askLink, askShort, askText, cleanPhone, smsHref } from './ask.js';
 import { remember, forget, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
@@ -135,15 +135,17 @@ function askCard() {
     <span class="tag warn" id="ask-bad" hidden>번호를 다시 확인하세요</span>
     ${live && fresh ? `<div class="ask-which" role="radiogroup"><label><input type="radio" name="ask-which" value="new" checked> 새 사건 (다른 신고)</label><label><input type="radio" name="ask-which" value="same"> 지금 보는 사건에 다시 보내기${rooms.find(r => r.id === live.id)?.place ? ` · ${esc(rooms.find(r => r.id === live.id).place)}` : ''}</label></div>` : ''}
     <p class="ask-head">보낼 내용</p><pre class="preview" id="ask-text"></pre>
-    <button class="ask-send" type="button">요청 문자 보내기</button><span class="share-msg" role="status"></span>`);
+    <button class="ask-send" type="button">요청 문자 보내기</button><span class="share-msg" role="status"></span>
+    ${fresh ? `<p class="ask-head">통화가 자꾸 끊기면</p><p class="small">긴 문자는 안 갈 수 있습니다. 링크만 든 짧은 문자를 보내세요. 누르고 허용하면 똑같이 지도에 뜹니다.</p>
+    <pre class="preview" id="ask-mini"></pre><button class="ask-short" type="button">짧은 문자로 보내기</button>` : ''}`);
   const input = $('ask-phone'), phone = () => cleanPhone(input.value), to = $('ask-to');
   const say = t => { $('card').querySelector('.share-msg').textContent = t; };
   to.addEventListener('input', () => { $('ask-to-bad').hidden = !to.value.trim() || !!cleanPhone(to.value); });
   const text = () => askText(askLink(location.href, phone(), id), !!id);
-  const show = () => { $('ask-text').textContent = text(); $('ask-bad').hidden = !input.value.trim() || !!phone(); };
+  const show = () => { $('ask-text').textContent = text(); if (id) $('ask-mini').textContent = askShort(location.href, id); $('ask-bad').hidden = !input.value.trim() || !!phone(); };
   input.addEventListener('input', show); show();
   $('card').querySelectorAll('[name=ask-which]').forEach(r => r.addEventListener('change', () => { id = r.value === 'same' && r.checked ? live?.id ?? fresh : fresh; show(); }));
-  $('card').querySelector('.ask-send').addEventListener('click', () => {
+  const send = body => {
     if (!$('ask-to-bad').hidden) { to.focus(); return; }
     if (!$('ask-bad').hidden) { input.focus(); return; }
     keep('sanak-ask-phone', input.value.trim());
@@ -151,11 +153,13 @@ function askCard() {
     // 휴대폰에서 번호를 적었으면 받는 사람과 내용이 채워진 문자 창을 연다.
     if (cleanPhone(to.value) && matchMedia('(pointer: coarse)').matches) {
       say('문자 창이 열리면 보내기만 누르세요.');
-      location.href = smsHref(cleanPhone(to.value), text(), navigator.userAgent);
+      location.href = smsHref(cleanPhone(to.value), body(), navigator.userAgent);
       return;
     }
-    sendText(text(), say);
-  });
+    sendText(body(), say);
+  };
+  $('card').querySelector('.ask-send').addEventListener('click', () => send(text));
+  $('card').querySelector('.ask-short')?.addEventListener('click', () => send(() => askShort(location.href, id)));
 }
 
 // 위치공유: 요청 문자를 보내면 방이 생기고, 구조대상자가 허용하면 위치가 지도에 바로 찍힌다.

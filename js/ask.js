@@ -13,7 +13,14 @@ export function askLink(href, phone, room = '') {
   return `${home(href)}here.html${q && `#${q}`}`;
 }
 export const parseAsk = hash => cleanPhone(/[#&]t=([^&]*)/.exec(hash ?? '')?.[1]);
-export const parseRoom = hash => { const id = /[#&]r=([^&]*)/.exec(hash ?? '')?.[1]; return isRoom(id) ? id : ''; };
+export const parseRoom = hash => { const id = /[#&]r=([^&]*)/.exec(hash ?? '')?.[1] ?? long(/^#([0-9A-Za-z]{25})$/.exec(hash ?? '')?.[1]); return isRoom(id) ? id : ''; };
+
+// 짧은 문자: 신호가 약한 산에서는 긴 문자보다 잘 간다. 한 통(90바이트)에 맞추려고 방 번호를 글자와 숫자로만 줄여 적고,
+// here.html과 똑같은 h.html을 확장자 없이 연다(GitHub Pages가 열어 준다).
+const AZ = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+function short(id) { let n = BigInt(`0x${id}`), s = ''; for (let i = 0; i < 25; i++) { s = AZ[Number(n % 62n)] + s; n /= 62n; } return s; }
+function long(s) { return s ? [...s].reduce((n, c) => n * 62n + BigInt(AZ.indexOf(c)), 0n).toString(16).padStart(36, '0') : ''; }
+export const askShort = (href, room) => `[119]위치확인 ${home(href)}h#${short(room)}`;
 
 export const askText = (url, live) => live ? `[119 산악구조] 구조를 위해 지금 계신 위치를 확인하려고 합니다.
 1. 아래 링크를 누르고 위치를 '허용'해 주세요.
