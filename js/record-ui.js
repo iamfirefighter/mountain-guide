@@ -1,7 +1,9 @@
 // '기록' 카드: 버튼을 누르면 시각을 먼저 저장하고, 자리는 잡히는 대로 덧붙인다. 사진은 이 휴대폰의 IndexedDB에만 둔다.
-import { STEPS, newId, fresh, add, change, drop, inOrder, parse, hm, day, localInput, fromInput, photoName, toText, zip, setFig1, photoIds, foundAt } from './record.js';
+import { STEPS, lastOf, newId, fresh, add, change, drop, inOrder, parse, hm, day, localInput, fromInput, photoName, toText, zip, setFig1, photoIds, foundAt, pickFig } from './record.js';
+import { values, build, reportName } from './report.js';
 
-const KEY = 'sanak-record', PHOTO_PX = 1600, PLACE_MS = 30000, SHARE_MAX = 10, LIVE_PHOTO_MS = 120000, WEEK_MS = 7 * 86400000;
+const KEY = 'sanak-record', PHOTO_PX = 1600, PLACE_MS = 30000, SHARE_MAX = 10, LIVE_PHOTO_MS = 120000, WEEK_MS = 7 * 86400000, ADDR_MS = 5000;
+const FIG = { fig2: '현장사진', fig3: '인계 사진' };
 
 const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 let dbp = null;
@@ -23,9 +25,24 @@ async function shrink(file) {
   return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('사진'))), 'image/jpeg', 0.85));
 }
 
+// 동향보고 그림 칸 비율(15874:11470)에 맞춰 가운데를 자른다. 그대로 넣으면 한글이 눌러 넣는다.
+async function crop(blob) {
+  const img = await createImageBitmap(blob), r = 15874 / 11470, w = Math.min(img.width, img.height * r), h = w / r;
+  const c = document.createElement('canvas'); c.width = Math.round(Math.min(1000, w)); c.height = Math.round(c.width / r);
+  c.getContext('2d').drawImage(img, (img.width - w) / 2, (img.height - h) / 2, w, h, 0, 0, c.width, c.height); img.close();
+  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+  return new Uint8Array(await b.arrayBuffer());
+}
+function save(files, type, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([zip(files, Date.now())], { type }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
 // box: 카드 자리, show(html): 카드 띄우기, esc, sendText, nppn(lat, lon), alt(lat, lon, gps): 고도 글
+// address(lat, lon): 지번 주소 글(모르면 빈 글)
 // look(발견 기록, 닫을 때): 그 자리를 위성 전체 화면으로 띄운다. 못 띄우면 이유 글을 돌려준다.
-export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
+export function recorder({ box, show, esc, sendText, nppn, alt, look, address }) {
   let store = { cur: '', logs: [] }, open = '', urls = [], blobs = new Map();
   const here = () => box.querySelector('#rec');
   const say = t => { const m = box.querySelector('.rec-msg'); if (!m) return; m.textContent = t; if (t) m.scrollIntoView({ block: 'nearest' }); };
@@ -43,27 +60,29 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
     read();
     if (!cur()) { const l = fresh(Date.now()); write({ cur: l.id, logs: [...store.logs, l] }); }
     urls.forEach(u => URL.revokeObjectURL(u)); urls = []; blobs = new Map();
-    const log = cur(), list = inOrder(log), last = n => list.filter(e => e.what === n).at(-1);
+    const log = cur(), list = inOrder(log);
     let d = '';
     const rows = list.map(e => {
       const head = day(e.at) !== d ? `<li class="rec-day">${esc(d = day(e.at))}</li>` : '';
       const spot = e.nppn ? `${esc(e.nppn)}${e.alt ? ` · 고도 ${esc(e.alt)}` : ''}${e.acc > 50 ? ` · 오차 약 ${e.acc}m` : ''}` : e.finding && Date.now() - e.at < PLACE_MS + 10000 ? '위치 잡는 중…' : e.finding || e.noPlace ? '위치 못 잡음' : '';
       const form = open !== e.id ? '' : `<div class="rec-form"><label>시각<input type="datetime-local" class="rec-time" value="${localInput(e.at)}"></label>
         <label>메모<textarea class="rec-note" rows="2" maxlength="500" placeholder="예) 발목 부목 고정">${esc(e.note)}</textarea></label>
-        ${e.photo ? `<button type="button" class="rec-pick2" data-do="fig2" aria-pressed="${log.fig2 === e.id}">${log.fig2 === e.id ? '현장사진으로 골랐음 (누르면 취소)' : '보고서 현장사진으로 쓰기'}</button>` : ''}<div><button type="button" data-do="save">저장</button><button type="button" data-do="drop">지우기</button></div></div>`;
-      return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${log.fig2 === e.id ? ' <em>현장사진</em>' : ''}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
+        ${e.photo ? Object.entries(FIG).map(([k, n]) => `<button type="button" class="rec-pick2" data-do="${k}" aria-pressed="${log[k] === e.id}">${log[k] === e.id ? `'${n}' 칸에 넣었음 (누르면 뺌)` : `보고서 '${n}' 칸에 넣기`}</button>`).join('') : ''}<div><button type="button" data-do="save">저장</button><button type="button" data-do="drop">지우기</button></div></div>`;
+      return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${Object.keys(FIG).filter(k => log[k] === e.id).map(k => ` <em>${FIG[k]}</em>`).join('')}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
     }).join('');
     const pick = store.logs.length < 2 ? '' : `<label class="rec-pick">보는 기록 <select>${[...store.logs].reverse().map(l => `<option value="${esc(l.id)}"${l.id === store.cur ? ' selected' : ''}>${esc(day(inOrder(l)[0]?.at ?? l.at))} ${hm(inOrder(l)[0]?.at ?? l.at)} · ${l.entries.length}건</option>`).join('')}</select></label>`;
     show(`<div id="rec"><h2>출동 기록</h2><p class="small">누르면 그 시각이 적힙니다. 이 휴대폰에만 저장됩니다.</p>${pick}
-      <div class="rec-steps">${STEPS.map((s, i) => { const e = last(s.name); return `<button type="button" data-step="${i}"${e ? ' class="done"' : ''}>${esc(s.name)}${e ? `<small>${hm(e.at)}</small>` : ''}</button>`; }).join('')}</div>
+      <div class="rec-steps">${STEPS.map((s, i) => { const e = lastOf(log, s); return `<button type="button" data-step="${i}"${e ? ' class="done"' : ''}>${esc(s.name)}${e ? `<small>${hm(e.at)}</small>` : ''}</button>`; }).join('')}</div>
       <div class="rec-more"><button type="button" data-do="note">메모</button><label>사진<input type="file" accept="image/*" multiple></label></div>
       <p class="rec-msg" role="status">${esc(msg)}</p>
       ${rows ? `<ol class="rec-list">${rows}</ol>
       <h3 class="rec-h">보고서 그림</h3>
-      <div class="rec-figs"><div><img id="rec-f1" alt="위치도" hidden><b>위치도</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '아래 버튼을 누르고 화면을 캡처하세요.' : "'구조대상자 발견'을 누르면 그 자리를 띄웁니다."}</small></div>
-        <div><img id="rec-f2" alt="현장사진" hidden><b>현장사진</b><small>${log.fig2 ? esc(photoName(log, log.fig2)) : '위 목록의 사진을 누르고 고르세요.'}</small></div></div>
+      <div class="rec-figs"><div><img id="rec-f1" alt="위치도" hidden><b>위치도</b><small>${log.fig1 ? '넣었습니다.' : foundAt(log) ? '아래 버튼을 누르고 화면을 캡처하세요.' : "'구조대상자 발견 및 접촉'을 누르면 그 자리를 띄웁니다."}</small></div>
+        <div><img id="rec-f2" alt="현장사진" hidden><b>현장사진</b><small>${log.fig2 ? '넣었습니다.' : '위 목록의 사진을 누르고 고르세요.'}</small></div>
+        <div><img id="rec-f3" alt="인계 사진" hidden><b>인계 사진</b><small>${log.fig3 ? '넣었습니다.' : '위 목록의 사진을 누르고 고르세요.'}</small></div></div>
       <div class="rec-more"><button type="button" data-do="look"${foundAt(log) ? '' : ' disabled'}>${log.fig1 ? '위치도 다시 넣기' : '위치도 넣기'}</button><label>앨범에서 고르기<input type="file" accept="image/*" data-fig1></label></div>
-      <button type="button" class="rec-send" data-do="mail">글과 사진 보내기 (메일·카톡)</button>
+      <button type="button" class="rec-send" data-do="report">동향보고 만들기 (한글 파일)</button>
+      <button type="button" class="rec-file" data-do="mail">글과 사진 보내기 (메일·카톡)</button>
       <button type="button" class="rec-file" data-do="text">글만 보내기</button>
       <button type="button" class="rec-file" data-do="zip">글과 사진 파일로 저장</button>` : ''}
       <div class="rec-end">${rows ? '<button type="button" data-do="new">새 출동 기록 시작</button>' : ''}${rows || store.logs.length > 1 ? '<button type="button" data-do="wipe">이 기록 지우기</button>' : ''}</div></div>`);
@@ -71,7 +90,7 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       if (!b) return;
       blobs.set(id, b);
       const u = URL.createObjectURL(b); urls.push(u);
-      for (const img of [box.querySelector(`[data-id="${id}"] img`), log.fig1?.id === id && box.querySelector('#rec-f1'), log.fig2 === id && box.querySelector('#rec-f2')]) if (img) { img.src = u; img.hidden = false; }
+      for (const img of [box.querySelector(`[data-id="${id}"] img`), log.fig1?.id === id && box.querySelector('#rec-f1'), log.fig2 === id && box.querySelector('#rec-f2'), log.fig3 === id && box.querySelector('#rec-f3')]) if (img) { img.src = u; img.hidden = false; }
     }).catch(() => {});
   }
   // 고치는 중이면 화면을 다시 그리지 않는다(쓰던 글이 날아가지 않게).
@@ -135,18 +154,30 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       const b = await getPhoto(id).catch(() => null);
       if (b) files.push({ name: photoName(log, id), data: new Uint8Array(await b.arrayBuffer()) }); else lost++;
     }
-    const at = inOrder(log)[0].at, a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([zip(files, Date.now())], { type: 'application/zip' }));
-    a.download = `출동기록_${localInput(at).replace(/[-:]/g, '').replace('T', '_')}.zip`;
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    save(files, 'application/zip', `출동기록_${localInput(inOrder(log)[0].at).replace(/[-:]/g, '').replace('T', '_')}.zip`);
     say(lost ? `사진 ${lost}장은 이 휴대폰에서 찾지 못해 빠졌습니다.` : '내려받기 폴더에 저장했습니다.');
+  }
+
+  async function saveReport() {
+    say('동향보고 만드는 중…');
+    const log = cur(), spot = foundAt(log), res = await fetch('data/report-form.json');
+    if (!res.ok) throw new Error('서식');
+    const form = await res.json();
+    const place = spot ? await Promise.race([address(spot.lat, spot.lon).catch(() => ''), new Promise(r => setTimeout(r, ADDR_MS, ''))]) : '';
+    let lost = 0;
+    const pics = await Promise.all([log.fig1?.id, log.fig2, log.fig3].map(async id => {
+      if (!id) return null;
+      try { return await crop(await getPhoto(id)); } catch { lost++; return null; }
+    }));
+    save(build(form, values(log, place, Date.now()), pics), 'application/hwp+zip', reportName(log));
+    say(['내려받기 폴더에 저장했습니다. 한글에서 \'확인 필요\'라고 적힌 곳을 채우세요.', spot?.acc > 50 && `구조대상자 위치의 오차가 약 ${spot.acc}m입니다. 확인하세요.`, lost && `사진 ${lost}장은 읽지 못해 빠졌습니다.`].filter(Boolean).join(' '));
   }
 
   box.addEventListener('click', async ev => {
     if (!here()) return;
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.step) {
-      const s = STEPS[b.dataset.step], had = !s.many && cur().entries.some(e => e.what === s.name);
+      const s = STEPS[b.dataset.step], had = lastOf(cur(), s);
       if (had && !confirm(`'${s.name}'은 이미 기록했습니다. 한 번 더 기록할까요?`)) return;
       open = ''; const { ok } = press(s.name, s.place); if (ok) render(`${s.name} 기록했습니다.`); return;
     }
@@ -160,8 +191,9 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look }) {
       const ok = edit(l => change(l, id, { at, note: li.querySelector('.rec-note').value.trim() })); if (ok) { open = ''; render('고쳤습니다.'); }
     }
     if (act === 'drop' && confirm('이 줄을 지울까요? 되돌릴 수 없습니다.')) { edit(l => drop(l, id)); cutPhoto(id); open = ''; render('지웠습니다.'); }
-    if (act === 'fig2') { const ok = edit(l => { const n = { ...l, fig2: id }; if (l.fig2 === id) delete n.fig2; return n; }); if (ok) { open = ''; render(cur().fig2 ? '현장사진으로 골랐습니다.' : '현장사진을 취소했습니다.'); } }
+    if (FIG[act]) { const ok = edit(l => pickFig(l, act, id)); if (ok) { open = ''; render(cur()[act] ? `보고서 '${FIG[act]}' 칸에 넣었습니다.` : `보고서 '${FIG[act]}' 칸에서 뺐습니다.`); } }
     if (act === 'look') { const why = look(foundAt(cur()), () => { open = ''; render(); box.querySelector('.rec-h')?.scrollIntoView({ block: 'start' }); box.querySelector('[data-fig1]')?.click(); }); if (why) { say(why); box.querySelector('.rec-msg').scrollIntoView({ block: 'center' }); } }
+    if (act === 'report') saveReport().catch(() => say('동향보고를 만들지 못했습니다. 인터넷이 될 때 다시 누르세요.'));
     if (act === 'mail') mail();
     if (act === 'text') sendText(toText(cur()), say);
     if (act === 'zip') saveZip().catch(() => say('파일로 저장하지 못했습니다. 글로 보내기를 쓰세요.'));

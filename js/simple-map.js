@@ -242,6 +242,6 @@ export function createSimpleMap(el, { center, level }) {
     setMe(lat, lon) { me = { lat, lon }; draw(); },
     clearMe() { me = null; draw(); },
     setSatellite() {}, setVworld() {},            // 인터넷이 있어야 하는 기능
-    regionName: async () => '', geocode: async () => null, parking: async () => [], places: async () => [],
+    regionName: async () => '', address: async () => '', geocode: async () => null, parking: async () => [], places: async () => [],
   };
 }

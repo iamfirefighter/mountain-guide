@@ -163,6 +163,13 @@ export async function createMap(el, { key, center, level }) {
       return new Promise(res => geocoder.coord2RegionCode(lon, lat, (r, st) =>
         res(st === K.services.Status.OK && r[0] ? (r.find(x => x.region_type === 'B') ?? r[0]).address_name : '')));
     },
+    // 지번 주소: '충청남도 ○○군 ○○면 ○○리 산 1'. 지번을 못 찾으면 리까지만
+    async address(lat, lon) {
+      const area = await this.regionName(lat, lon);
+      const a = await new Promise(res => geocoder.coord2Address(lon, lat, (r, st) => res(st === K.services.Status.OK && r[0]?.address)));
+      if (!area || !a?.main_address_no) return area;
+      return `${area} ${a.mountain_yn === 'Y' ? '산 ' : ''}${a.main_address_no}${a.sub_address_no ? `-${a.sub_address_no}` : ''}`;
+    },
     geocode(addr) {
       return new Promise(res => geocoder.addressSearch(addr, (r, st) =>
         res(st === K.services.Status.OK && r[0] ? { lat: Number(r[0].y), lon: Number(r[0].x) } : null)));

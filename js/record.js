@@ -1,24 +1,34 @@
 // 출동 기록: 버튼을 누른 시각·자리·메모·사진. 이 휴대폰에만 두고 서버로 보내지 않는다.
 // 기록 하나 = { id, at(시작), entries: [{ id, what, at, pressed(고쳤을 때 누른 시각), lat, lon, acc, nppn, alt, note, photo }] }
-// place: 자리도 남긴다(신고·출동·귀소는 관서에서 누르므로 남기지 않는다). many: 여러 번 누르는 일이 보통이다.
+// 버튼 하나가 동향보고 조치사항 한 줄이다. place: 자리도 남긴다(신고·귀소는 관서에서 누르므로 남기지 않는다). old: v55까지 쓰던 이름
+// by: 인계 방법. 둘 중 누른 것만 보고서에 나온다
 export const STEPS = [
-  { name: '신고 접수' }, { name: '출동' }, { name: '현장 도착', place: true }, { name: '산행 시작', place: true },
-  { name: '구조대상자 발견', place: true }, { name: '응급처치', place: true, many: true }, { name: '이송 시작', place: true },
-  { name: '구급차·헬기 인계', place: true }, { name: '귀소' },
+  { name: '신고접수 및 출동', old: '신고 접수' }, { name: '현장도착', old: '현장 도착', place: true },
+  { name: '구조대상자 발견 및 접촉', old: '구조대상자 발견', place: true }, { name: '구조완료 및 응급처치', old: '응급처치', place: true },
+  { name: '하산완료 및 구급대 인계', place: true, by: '구급대 인계' }, { name: '헬기 인계완료', place: true, by: '헬기 인계' }, { name: '귀소완료', old: '귀소' },
 ];
+const isStep = (e, s) => e.what === s.name || e.what === s.old;
+// 지금 이름이나 예전 이름으로 남은 마지막 기록
+export const lastOf = (log, s) => inOrder(log).filter(e => isStep(e, s)).at(-1);
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 export const fresh = now => ({ id: newId(), at: now, entries: [] });
 export const add = (log, entry) => ({ ...log, entries: [...log.entries, entry] });
 export function drop(log, id) {
   const n = { ...log, entries: log.entries.filter(e => e.id !== id) };
-  if (n.fig2 === id) delete n.fig2;
+  for (const k of ['fig2', 'fig3']) if (n[k] === id) delete n[k];
   return n;
 }
-// 보고서 그림: 위치도(fig1) = 구조대상자 위치(위성 화면 캡처, 시간표에는 안 넣음), 현장사진(fig2) = 사진 중 고른 한 장의 id
-export const FOUND = '구조대상자 발견';
+// 보고서 그림: 위치도(fig1) = 구조대상자 위치(위성 화면 캡처, 시간표에는 안 넣음), 현장사진(fig2)·인계 사진(fig3) = 사진 중 고른 한 장의 id
+export const FOUND = STEPS[2].name;
 export const setFig1 = (log, { id, at }) => ({ ...log, fig1: { id, at } });
-export const foundAt = log => inOrder(log).filter(e => e.what === FOUND && Number.isFinite(e.lat)).at(-1);
+// 같은 것을 다시 고르면 취소. 한 사진을 두 칸에 쓰지 않는다.
+export function pickFig(log, key, id) {
+  const n = { ...log, [key]: id }, other = key === 'fig2' ? 'fig3' : 'fig2';
+  if (log[key] === id) delete n[key]; else if (log[other] === id) delete n[other];
+  return n;
+}
+export const foundAt = log => inOrder(log).filter(e => isStep(e, STEPS[2]) && Number.isFinite(e.lat)).at(-1);
 export const photoIds = log => [...inOrder(log).filter(e => e.photo).map(e => e.id), ...(log.fig1 ? [log.fig1.id] : [])];
 export function change(log, id, patch) {
   return { ...log, entries: log.entries.map(e => {
@@ -65,10 +75,11 @@ export function toText(log) {
       e.alt && `고도 ${e.alt}`, e.pressed && `시각 고침(누른 시각 ${hm(e.pressed)}${Number.isFinite(e.lat) ? ', 위치는 누른 자리' : ''})`].filter(Boolean).join(' · '));
     if (e.note) out.push(`  메모: ${e.note}`);
   }
-  const two = log.fig2 && photoName(log, log.fig2);
-  if (log.fig1 || two) out.push('');
+  const two = log.fig2 && photoName(log, log.fig2), three = log.fig3 && photoName(log, log.fig3);
+  if (log.fig1 || two || three) out.push('');
   if (log.fig1) out.push(`구조대상자 위치도: ${photoName(log, log.fig1.id)}`);
   if (two) out.push(`현장사진: ${two}`);
+  if (three) out.push(`인계 사진: ${three}`);
   return out.join('\n');
 }
 
