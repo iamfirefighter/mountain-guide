@@ -5,7 +5,6 @@ import { formats } from './coord.js';
 import { parseAsk, parseRoom, replyText, smsHref } from './ask.js';
 import { LIVE_DB } from './config.js';
 import { sharer, room, people, ago } from './live.js';
-import { away } from './rescue.js';
 
 const $ = id => document.getElementById(id), phone = parseAsk(location.hash), roomNo = LIVE_DB && parseRoom(location.hash);
 let fix = null, at = null, stop = null, waiting = false, share = null;
@@ -21,18 +20,25 @@ function showFix(f) {
   $('nppn').textContent = n ? `${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}` : '격자 밖';
   $('dd').textContent = formats(f.lat, f.lon).dd;
   $('acc').textContent = `오차 약 ${f.acc}m`; $('acc').className = rough ? 'bad' : '';
+  $('status').className = rough ? '' : 'fine';
   $('status').textContent = rough ? '아직 정확하지 않습니다. 하늘이 보이는 곳에서 잠시 기다리면 더 정확해집니다. 급하면 바로 보내세요.'
     : share ? '위치를 찾았습니다.' : '위치를 찾았습니다. 아래 파란 버튼을 눌러 주세요.';
   if (waiting) { waiting = false; send(); }
 }
-function showStatus(text, stopped) { if (!fix || stopped) $('status').textContent = text; $('again').hidden = !stopped; }
+function showStatus(text, stopped) { if (!fix || stopped) { $('status').textContent = text; $('status').className = ''; } $('again').hidden = !stopped; }
 
 // 방 번호가 있는 링크: 허용하면 바로 구조대 지도에 올리고, 화면이 켜져 있는 동안 3분마다 다시 올린다.
 function startLive() {
   const r = room(LIVE_DB, roomNo), box = $('live');
-  let team = '', clock = null, sentAt = 0;
-  const say = (text, bad = false) => { box.hidden = false; box.textContent = text; box.className = bad ? 'bad' : ''; };
-  const sent = () => say(`구조대에 위치가 전달됐습니다(${ago(sentAt, Date.now())}). ${team} 안전한 곳에서 기다려 주세요.`.replace('  ', ' '));
+  let coming = false, clock = null, sentAt = 0;
+  // 전해졌으면 성공했다는 말을 크게, 문자 버튼은 작게(ok). 못 전했으면 파란 문자 버튼이 다시 커진다.
+  const say = (text, bad = false, title = '') => {
+    box.hidden = false; box.textContent = text; box.className = bad ? 'bad' : '';
+    document.body.classList.toggle('ok', !!title);
+    if (title) { const b = document.createElement('b'); b.textContent = title; box.prepend(b); }
+  };
+  // 위치를 공유한 대원이 있을 때만 '가고 있다'고 한다. 거리는 직선이라 오해하기 쉬워 적지 않는다.
+  const sent = () => say(`${ago(sentAt, Date.now())} 구조대에 전해졌습니다. ${coming ? '구조대가 신속하게 출동하고 있습니다. 움직이지 말고 ' : ''}안전한 곳에서 기다리면서, 구조대가 전화하면 꼭 받아 주세요.`, false, '위치 보내기를 성공하였습니다');
   const over = text => { clearInterval(clock); clearInterval(mates); share = null; $('stop').hidden = true; $('how').textContent = '버튼을 눌러야만 위치가 전해집니다.'; $('send').textContent = '내 위치 보내기'; say(text); };
   async function look() {
     if (!sentAt) return;
@@ -40,8 +46,7 @@ function startLive() {
       const state = await r.read();
       if (!share) return;
       if (!state) { share.stop(false); over('상황이 종료되어 위치 공유를 멈췄습니다.'); return; }
-      const far = fix && people(state).team.map(p => away(fix.lat, fix.lon, p.lat, p.lon)).sort((a, b) => a.m - b.m)[0];
-      team = far ? `가장 가까운 구조대는 직선으로 ${far.text}에 있습니다.` : '';
+      coming = people(state).team.length > 0;
       if (!box.className) sent();
     } catch { /* 신호가 없으면 다음에 다시 본다 */ }
   }

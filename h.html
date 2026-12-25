@@ -18,7 +18,12 @@ h1{font-size:24px;margin:0 0 8px}
 button{width:100%;min-height:72px;border:0;border-radius:14px;background:#1f62c9;color:#fff;font-size:24px;font-weight:800;font-family:inherit}
 button:disabled{background:#6a7489}
 #stop{min-height:48px;margin-top:22px;background:#fff;color:#3d4a63;border:1px solid #d9dfe8;font-size:16px}
-#live{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#e4f4ea;color:#17603a;font-weight:700}
+#live{word-break:keep-all;margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#e4f4ea;color:#17603a;font-weight:700}
+#live b{display:block;font-size:27px;font-weight:800;line-height:1.35;margin-bottom:6px;word-break:keep-all}
+.ok #live{padding:20px 18px;background:#17703f;color:#fff}
+.ok #status.fine{display:none}
+.ok #send{min-height:48px;background:#fff;color:#1f62c9;border:1px solid #d9dfe8;font-size:16px}
+.ok #stop{margin-top:10px}
 #live.bad{background:#fdecea;color:#bb2d22}
 #again{min-height:52px;margin-top:10px;background:#fff;color:#1f62c9;border:1px solid #d9dfe8;font-size:18px}
 #done{font-weight:700;color:#22874f}
@@ -27,33 +32,33 @@ small{color:#3d4a63;font-size:15px}
 </style>
 <script type="importmap">
 {"imports": {
-  "./js/app.js": "./js/app.js?v=69",
-  "./js/ask.js": "./js/ask.js?v=69",
-  "./js/config.js": "./js/config.js?v=69",
-  "./js/coord.js": "./js/coord.js?v=69",
-  "./js/courses.js": "./js/courses.js?v=69",
-  "./js/est-find.js": "./js/est-find.js?v=69",
-  "./js/gps.js": "./js/gps.js?v=69",
-  "./js/guess.js": "./js/guess.js?v=69",
-  "./js/here.js": "./js/here.js?v=69",
-  "./js/hold.js": "./js/hold.js?v=69",
-  "./js/korean.js": "./js/korean.js?v=69",
-  "./js/layers.js": "./js/layers.js?v=69",
-  "./js/live.js": "./js/live.js?v=69",
-  "./js/map.js": "./js/map.js?v=69",
-  "./js/night.js": "./js/night.js?v=69",
-  "./js/nppn.js": "./js/nppn.js?v=69",
-  "./js/record.js": "./js/record.js?v=69",
-  "./js/record-ui.js": "./js/record-ui.js?v=69",
-  "./js/report.js": "./js/report.js?v=69",
-  "./js/rescue.js": "./js/rescue.js?v=69",
-  "./js/route.js": "./js/route.js?v=69",
-  "./js/search.js": "./js/search.js?v=69",
-  "./js/share.js": "./js/share.js?v=69",
-  "./js/simple-map.js": "./js/simple-map.js?v=69",
-  "./js/tiles.js": "./js/tiles.js?v=69",
-  "./js/walk.js": "./js/walk.js?v=69",
-  "./js/ways.js": "./js/ways.js?v=69"
+  "./js/app.js": "./js/app.js?v=70",
+  "./js/ask.js": "./js/ask.js?v=70",
+  "./js/config.js": "./js/config.js?v=70",
+  "./js/coord.js": "./js/coord.js?v=70",
+  "./js/courses.js": "./js/courses.js?v=70",
+  "./js/est-find.js": "./js/est-find.js?v=70",
+  "./js/gps.js": "./js/gps.js?v=70",
+  "./js/guess.js": "./js/guess.js?v=70",
+  "./js/here.js": "./js/here.js?v=70",
+  "./js/hold.js": "./js/hold.js?v=70",
+  "./js/korean.js": "./js/korean.js?v=70",
+  "./js/layers.js": "./js/layers.js?v=70",
+  "./js/live.js": "./js/live.js?v=70",
+  "./js/map.js": "./js/map.js?v=70",
+  "./js/night.js": "./js/night.js?v=70",
+  "./js/nppn.js": "./js/nppn.js?v=70",
+  "./js/record.js": "./js/record.js?v=70",
+  "./js/record-ui.js": "./js/record-ui.js?v=70",
+  "./js/report.js": "./js/report.js?v=70",
+  "./js/rescue.js": "./js/rescue.js?v=70",
+  "./js/route.js": "./js/route.js?v=70",
+  "./js/search.js": "./js/search.js?v=70",
+  "./js/share.js": "./js/share.js?v=70",
+  "./js/simple-map.js": "./js/simple-map.js?v=70",
+  "./js/tiles.js": "./js/tiles.js?v=70",
+  "./js/walk.js": "./js/walk.js?v=70",
+  "./js/ways.js": "./js/ways.js?v=70"
 }}
 </script>
 </head>
@@ -69,6 +74,6 @@ small{color:#3d4a63;font-size:15px}
 <p id="done" role="status"></p>
 <button id="stop" type="button" hidden>위치 공유 멈추고 지우기</button>
 <p><small><span id="how">버튼을 눌러야만 위치가 전해집니다.</span> 문자가 안 가면 119에 전화해서 위 번호를 불러 주세요.</small></p>
-<script type="module" src="js/here.js?v=69"></script>
+<script type="module" src="js/here.js?v=70"></script>
 </body>
 </html>
