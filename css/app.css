@@ -35,7 +35,6 @@ main{flex:1;position:relative;min-height:0}
 .bar button.ask{background:var(--ask);color:var(--on-ask);border-color:var(--ask)}
 .tools button[hidden]{display:none}
 @media(max-height:680px){.tools{gap:6px}:is(.tools button,.tools a){height:52px}}
-.tools .some-off:not([aria-pressed=true]){color:#ffc46b}
 :is(:is(.bar,.tools,.panel,.legend) button,.tools a):focus-visible{outline:3px solid #ffb648;outline-offset:-3px}
 .panel{position:absolute;left:0;right:0;bottom:0;max-height:54%;overflow:auto;background:var(--paper);z-index:6;
   border-top:4px solid var(--head)}

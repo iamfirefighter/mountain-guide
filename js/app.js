@@ -7,7 +7,7 @@ import { createMap } from './map.js';
 import { createSimpleMap } from './simple-map.js';
 import { follow } from './gps.js';
 import { formats } from './coord.js';
-import { LAYERS, restore, filter, hazard, cableMarks } from './layers.js';
+import { LAYERS, restore, store, filter, hazard, cableMarks } from './layers.js';
 import { makeLink, parseLink, message, cardText, driveLink } from './share.js';
 import { askLink, askText, cleanPhone, smsHref } from './ask.js';
 import { remember, forget, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
@@ -741,17 +741,15 @@ function legend() {
   const row = l => `<label><input type="checkbox" data-id="${l.id}"${shown[l.id] ? ' checked' : ''}><i class="lg lg-${l.id}" aria-hidden="true"></i>
     <span>${esc(l.name)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></label>`;
   const btn = $('btn-legend'), box = $('legend');
-  const mark = () => { const off = LAYERS.filter(l => !l.off && !shown[l.id]).length; btn.classList.toggle('some-off', off > 0); btn.querySelector('span').textContent = off ? `표시 -${off}` : '표시'; };
   box.innerHTML = `<div class="lg-head"><b>지도에 표시할 것</b><button type="button" data-all>모두 켜기</button></div><h3>길</h3>${LAYERS.slice(0, 3).map(row).join('')}<h3>지점</h3>${LAYERS.slice(3).map(row).join('')}
     <button type="button" id="btn-vw" aria-pressed="false">브이월드 지도 겹치기</button>
     <p class="lg-src">고도는 지도 자료로 어림한 값입니다. 뾰족한 정상은 10~40m 낮게 나올 수 있습니다.<br>높이 자료: Copernicus DEM © DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved</p>`;
-  const apply = () => { keep('sanak-layers', JSON.stringify(shown)); mark(); if (map) redraw(); };
+  const apply = () => { keep('sanak-layers', store(shown)); if (map) redraw(); };
   box.addEventListener('change', e => { shown[e.target.dataset.id] = e.target.checked; apply(); });
   box.querySelector('[data-all]').addEventListener('click', () => {
     box.querySelectorAll('input').forEach(i => { i.checked = true; shown[i.dataset.id] = true; }); apply();
   });
   btn.addEventListener('click', () => { box.hidden = !box.hidden; btn.setAttribute('aria-pressed', !box.hidden); });
-  mark();
 }
 
 let askSeq = 0;

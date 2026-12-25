@@ -10,8 +10,8 @@ export const LAYERS = [
   { id: 'cable', name: '케이블카·모노레일', note: '타는 곳과 내리는 곳을 직선으로 이음. 모노레일은 실제 노선과 다를 수 있음' },
   { id: 'hoist', name: '과거 헬기 구조 지점', note: '헬기 호이스트 구조를 했던 곳. 지금도 된다는 뜻은 아님' },
   { id: 'open', name: '트인 땅(참고)', note: '임상도상 나무 없는 땅(암석지·묘지 등), 등산로 50m 안. 헬기 가능 여부 확인 필요', off: true },
-  { id: 'landmark', name: '명소' },
-  { id: 'spot', name: '기타 지점', note: '구급함·안내판·쉼터, 많이 확대하면 보임' },
+  { id: 'landmark', name: '명소', off: true, since: 2 },
+  { id: 'spot', name: '기타 지점', note: '구급함·안내판·쉼터, 많이 확대하면 보임', off: true, since: 2 },
 ];
 
 export function layerOf(x) {
@@ -19,11 +19,14 @@ export function layerOf(x) {
   return x.src === 'osm' || x.src === 'gpx' ? x.src : 'official';
 }
 
+// since: 저장 판 번호. 그 전에 저장된 '켜짐'은 처음부터 켜져 있던 것이라 따르지 않는다(명소·기타 지점은 v62부터 꺼 둠).
+const VERSION = 2;
+export const store = shown => JSON.stringify({ ...shown, v: VERSION });
 // 저장된 글 → { 종류: 켜짐 }. 저장이 없거나 깨졌으면 모두 켠다(off 표시한 층은 끈다).
 export function restore(text) {
   let s = null;
   try { s = JSON.parse(text); } catch { /* 모두 켬 */ }
-  return Object.fromEntries(LAYERS.map(l => [l.id, l.off ? s?.[l.id] === true : s?.[l.id] !== false]));
+  return Object.fromEntries(LAYERS.map(l => [l.id, l.off ? s?.[l.id] === true && (s.v ?? 1) >= (l.since ?? 1) : s?.[l.id] !== false]));
 }
 
 export const trailColor = t => t.detail ? '#c2410c' : t.src === 'cable' ? '#14213a' : t.src === 'osm' ? '#6d28d9' : '#1d4ed8';
