@@ -93,7 +93,7 @@ export function osmStarts(net, to, count = 10) {
   });
   const out = [];
   for (const n of found.sort((a, b) => cost[a] - cost[b])) {
-    const row = ['OSM 길(비공식)', net.lat0 + net.ys[n] / 111320, net.lon0 + net.xs[n] / net.k, 'osm'];
+    const row = ['비공식 길', net.lat0 + net.ys[n] / 111320, net.lon0 + net.xs[n] / net.k, 'osm'];
     if (out.every(o => away(o[1], o[2], row[1], row[2]).m > SAME_M) && out.push(row) === count) break;
   }
   return out;

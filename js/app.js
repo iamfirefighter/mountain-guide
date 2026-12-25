@@ -614,7 +614,7 @@ function trailCard(t) {
   cardSeq++;
   const tags = [];
   if (t.src === 'gpx') tags.push('<span class="tag info">상세 등산로 없음(대표 코스만)</span>');
-  if (t.src === 'osm') tags.push('<span class="tag info">비공식 자료</span>');
+  if (t.src === 'osm') tags.push('<span class="tag info">비공식 길</span>');
   if (!t.name && t.way) tags.push('<span class="tag info">실제 길 이름이 아니라 가까운 지명으로 붙인 이름</span>');
   const time = [t.up_min && `오르막 ${t.up_min}분`, t.down_min && `내리막 ${t.down_min}분`].filter(Boolean).join(' · ');
   showCard(`<h2>${esc(t.name || t.way || t.mtn || '이름 없는 길')}</h2>${tags.join('')}<dl>

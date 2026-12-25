@@ -2,7 +2,7 @@
 export const LAYERS = [
   { id: 'official', name: '공식 등산로', note: '산림청·국립공원' },
   { id: 'gpx', name: '봉우리 대표 코스', note: '실제로 걸은 GPS 기록' },
-  { id: 'osm', name: 'OSM 길', note: '비공식, 확대하면 보임' },
+  { id: 'osm', name: '비공식 길', note: '시민이 만든 지도(OSM) 자료, 확대하면 보임' },
   { id: 'peak', name: '봉우리' },
   { id: 'sign', name: '위치 표지판', note: '빨간 테두리: 통화 불가, 노란색: 번호가 위치와 다름' },
   { id: 'entrance', name: '등산로 출발점·주차장' },
