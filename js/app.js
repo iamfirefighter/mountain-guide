@@ -945,13 +945,15 @@ function listHtml(results, head) {
   }).join('')}</ul>`;
 }
 
+// 지도 이름표에 쓸 짧은 주소: 건물 이름, 없으면 읍·면 아래만.
+const shortAddr = n => / \((.+)\)$/.exec(n)?.[1] ?? n.replace(/^.*[가-힣](시|군|구|읍|면) /, '');
 function bindResults(results) {
   $('results').querySelectorAll('button[data-i]').forEach(btn => btn.addEventListener('click', async () => {
     const e = results[Number(btn.dataset.i)].entry;
     $('panel').scrollTop = 0;   // 카드는 목록 위에 있다
     if (est && !e[6]?.unknown) { showResults(''); estCard(); go(e[2], e[3], 5); return; }
     if (e[6]?.unknown) { map?.clearPins(); return unknownCard(e); }
-    if (map) { map.clearPins(); map.pin(e[2], e[3], e[0]); }
+    if (map) { map.clearPins(); map.pin(e[2], e[3], e[1] === 'addr' ? shortAddr(e[0]) : e[0]); }
     if (e[1] === 'course') courseCard(e);
     else if (e[1] === 'sign' && e[6]?.sign) signCard(e[6].sign);
     else pointCard(e[2], e[3], e[0], e[1] === 'addr' ? '<span class="tag warn">주소로 찾은 대략 위치</span>' : '');
