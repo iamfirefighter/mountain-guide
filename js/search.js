@@ -2,6 +2,7 @@
 import { parseNppn, candidateAreas, decode } from './nppn.js';
 import { similarity } from './korean.js';
 import { parseCoord } from './coord.js';
+import { OUT } from './est-find.js';
 
 const MIN_SCORE = 0.6, MAX_RESULTS = 20, MAX_SAME = 60, TWIN_KM = 0.3, PLACE_KM = 0.7, MTN_KM = 12, AREA_KM = 2;
 const spotLike = e => e[1] === 'peak' || e[1] === 'landmark';
@@ -50,12 +51,12 @@ export function searchNames(index, text, scope) {
   return list;
 }
 
-// 카카오에서 찾은 곳 가운데 산과 관련된 것만 더한다. 우리 자료에 이미 있는 곳은 빼고, 저장하지 않는다.
+// 카카오에서 찾은 곳 가운데 산과 관련된 것과 절, 그리고 찾는 말(text)과 이름이 똑같은 곳을 더한다. 우리 자료에 이미 있는 곳은 빼고, 저장하지 않는다.
 // places: [{name, kind(카카오 분류), lat, lon, addr}]
-export function withPlaces(index, places) {
+export function withPlaces(index, places, text = '') {
   const more = [];
   for (const p of places) {
-    if (!/관광,명소 > (산봉우리|산|바위|고개|계곡|폭포|동굴)(?:$| )/.test(p.kind)) continue;
+    if (!/관광,명소 > (산봉우리|산|바위|고개|계곡|폭포|동굴)(?:$| )|절,사찰/.test(p.kind) && (bareOf(p.name) !== bareOf(text) || OUT.test(p.kind))) continue;
     const name = lastWord(p.name), had = e => e[2] && (e[1] === 'peak' || e[1] === 'landmark') && lastWord(e[0]) === name && km(e[2], e[3], p.lat, p.lon) < PLACE_KM;
     if (!index.some(had) && !more.some(had)) more.push([p.name, /산봉우리|> 산$/.test(p.kind) ? 'peak' : 'landmark', p.lat, p.lon, '', 'kakao', { addr: p.addr }]);
   }
@@ -77,6 +78,12 @@ function signsWithCode(index, code) {
   return out;
 }
 
+// 표지판 번호를 같은 꼴로: '지리(전남)01-05', '지리산 1-5', '지리0105' → '지리 1-5'. 번호 꼴이 아니면 ''.
+function signNo(s) {
+  const m = /^([가-힣]+?)산?(?:(\d{1,2})-(\d{1,2})|(\d{2})(\d{2}))$/.exec(bareOf(String(s ?? '')).replace(/\([^)]*\)/g, ''));
+  return m ? `${m[1]} ${Number(m[2] ?? m[4])}-${Number(m[3] ?? m[5])}` : '';
+}
+
 export function search(index, text, scope) {
   const c = classify(text);
   if (c.type === 'nppn') {
@@ -85,10 +92,18 @@ export function search(index, text, scope) {
   }
   if (c.type === 'nppn_partial') return { type: 'nppn_partial', areas: candidateAreas(c.parsed) };
   if (c.type === 'coord') return { type: 'coord', point: { lat: c.lat, lon: c.lon } };
+  // 표지판 번호는 그 번호만 보여 준다. 자료에 없으면 비슷한 번호를 내면서 없다고 알린다(missing).
+  const no = signNo(c.text), signs = no ? index.filter(e => e[1] === 'sign').map(entry => ({ entry, no: signNo(entry[0]) })) : [];
+  const hits = signs.filter(s => s.no === no);
+  if (hits.length) {
+    const results = hits.map(({ entry }) => ({ entry, score: 1, ...(scope ? { km: km(scope.lat, scope.lon, entry[2], entry[3]) } : {}) }));
+    return { type: 'name', results: results.sort((a, b) => (a.km ?? 0) - (b.km ?? 0)), wide: false };
+  }
+  const missing = signs.some(s => s.no && s.no.split(' ')[0] === no.split(' ')[0]);
   const m = inMountain(index, c.text, scope);
-  if (m) return { type: 'name', results: m.results, wide: false, mountain: m.mountain };
+  if (m) return { type: 'name', results: m.results, wide: false, mountain: m.mountain, ...(missing ? { missing } : {}) };
   const r = searchScoped(index, c.text, scope);
-  return { type: 'name', results: r.results, wide: r.wide };
+  return { type: 'name', results: r.results, wide: r.wide, ...(missing ? { missing } : {}) };
 }
 
 // "설악산 울산바위"처럼 산 이름을 앞에 붙이면 그 산 안에서 찾는다. 산 이름이 아니면 null.

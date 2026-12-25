@@ -170,6 +170,11 @@ export async function createMap(el, { key, center, level }) {
       if (!area || !a?.main_address_no) return area;
       return `${area} ${a.mountain_yn === 'Y' ? '산 ' : ''}${a.main_address_no}${a.sub_address_no ? `-${a.sub_address_no}` : ''}`;
     },
+    // 면·리나 번지 주소로 찾기. 같은 이름이 여러 곳이면 모두 [{name, lat, lon}]
+    regions(text) {
+      return new Promise(res => geocoder.addressSearch(text, (r, st) =>
+        res(st === K.services.Status.OK ? r.map(x => ({ name: x.address_name, lat: Number(x.y), lon: Number(x.x) })) : [])));
+    },
     geocode(addr) {
       return new Promise(res => geocoder.addressSearch(addr, (r, st) =>
         res(st === K.services.Status.OK && r[0] ? { lat: Number(r[0].y), lon: Number(r[0].x) } : null)));
