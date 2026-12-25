@@ -1,8 +1,9 @@
 // '기록' 카드: 버튼을 누르면 시각을 먼저 저장하고, 자리는 잡히는 대로 덧붙인다. 사진은 이 휴대폰의 IndexedDB에만 둔다.
 import { STEPS, lastOf, newId, fresh, add, change, drop, inOrder, parse, hm, day, localInput, fromInput, zip, setFig1, photoIds, foundAt, pickFig, putFig } from './record.js';
 import { values, build, reportName } from './report.js';
+import { locate } from './gps.js';
 
-const KEY = 'sanak-record', PHOTO_PX = 1600, PLACE_MS = 30000, LIVE_PHOTO_MS = 120000, WEEK_MS = 7 * 86400000, ADDR_MS = 5000;
+const KEY = 'sanak-record', PHOTO_PX = 1600, PLACE_MS = 90000, LIVE_PHOTO_MS = 120000, WEEK_MS = 7 * 86400000, ADDR_MS = 5000;
 const FIG = { fig2: '현장사진', fig3: '인계 사진' };
 
 const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -40,9 +41,10 @@ function save(files, type, name) {
 }
 
 // box: 카드 자리, show(html): 카드 띄우기, esc, nppn(lat, lon), alt(lat, lon, gps): 고도 글
+// me(): 따라가는 중인 내 위치(없으면 null)
 // address(lat, lon): 지번 주소 글(모르면 빈 글)
 // look(발견 기록, 닫을 때): 그 자리를 위성 전체 화면으로 띄운다. 못 띄우면 이유 글을 돌려준다.
-export function recorder({ box, show, esc, nppn, alt, look, address }) {
+export function recorder({ box, show, esc, nppn, alt, look, address, me }) {
   let store = { cur: '', logs: [] }, open = '', album = false, urls = [];
   const here = () => box.querySelector('#rec');
   const say = t => { const m = box.querySelector('.rec-msg'); if (!m) return; m.textContent = t; if (t) m.scrollIntoView({ block: 'nearest' }); };
@@ -64,7 +66,7 @@ export function recorder({ box, show, esc, nppn, alt, look, address }) {
     let d = '';
     const rows = list.map(e => {
       const head = day(e.at) !== d ? `<li class="rec-day">${esc(d = day(e.at))}</li>` : '';
-      const spot = e.nppn ? `${esc(e.nppn)}${e.alt ? ` · 고도 ${esc(e.alt)}` : ''}${e.acc > 50 ? ` · 오차 약 ${e.acc}m` : ''}` : e.finding && Date.now() - e.at < PLACE_MS + 10000 ? '위치 잡는 중…' : e.finding || e.noPlace ? '위치 못 잡음' : '';
+      const spot = e.nppn ? `${esc(e.nppn)}${e.alt ? ` · 고도 ${esc(e.alt)}` : ''}${e.acc > 50 ? ` · 오차 약 ${e.acc}m` : ''}${e.old ? ` · ${e.old}분 전 위치` : ''}` : e.finding && Date.now() - e.at < PLACE_MS + 10000 ? '위치 잡는 중…' : e.finding || e.noPlace ? '위치 못 잡음' : '';
       const form = open !== e.id ? '' : `<div class="rec-form"><label>시각<input type="datetime-local" class="rec-time" value="${localInput(e.at)}"></label>
         ${e.photo ? Object.entries(FIG).map(([k, n]) => `<button type="button" class="rec-pick2" data-do="${k}" aria-pressed="${log[k] === e.id}">${log[k] === e.id ? `'${n}' 칸에 넣었음 (누르면 뺌)` : `보고서 '${n}' 칸에 넣기`}</button>`).join('') : ''}<div><button type="button" data-do="save">저장</button><button type="button" data-do="drop">지우기</button></div></div>`;
       return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${Object.keys(FIG).filter(k => log[k] === e.id).map(k => ` <em>${FIG[k]}</em>`).join('')}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
@@ -92,14 +94,14 @@ export function recorder({ box, show, esc, nppn, alt, look, address }) {
 
   function place(logId, id) {
     const set = patch => { editIn(logId, l => change(l, id, { finding: undefined, ...patch })); redraw(); };
-    if (!navigator.geolocation) return set({ noPlace: true });
-    navigator.geolocation.getCurrentPosition(async p => {
-      const { latitude: lat, longitude: lon, accuracy, altitude } = p.coords;
-      const got = { lat, lon, acc: Math.round(accuracy), nppn: nppn(lat, lon) || '' };
-      set(got);
-      const text = await alt(lat, lon, altitude).catch(() => '');
-      if (text) set({ alt: text });
-    }, () => set({ noPlace: true }), { enableHighAccuracy: true, timeout: PLACE_MS, maximumAge: 5000 });
+    let n = 0;
+    locate(navigator.geolocation, me(), async fix => {
+      if (!fix) return set({ noPlace: true });
+      const { lat, lon, acc, old } = fix, mine = ++n;
+      set({ lat, lon, acc, old: old || undefined, nppn: nppn(lat, lon) || '', alt: undefined });
+      const text = await alt(lat, lon, fix.alt).catch(() => '');
+      if (text && mine === n) set({ alt: text });
+    }, PLACE_MS);
   }
   function press(what, withPlace, extra = {}) {
     const e = { id: newId(), what, at: Date.now(), ...(withPlace ? { finding: true } : {}), ...extra };
@@ -142,13 +144,18 @@ export function recorder({ box, show, esc, nppn, alt, look, address }) {
     if (!res.ok) throw new Error('서식');
     const form = await res.json();
     const place = spot ? await Promise.race([address(spot.lat, spot.lon).catch(() => ''), new Promise(r => setTimeout(r, ADDR_MS, ''))]) : '';
+    const found = lastOf(log, STEPS[2]);
+    const why = place ? '' : spot ? '주소를 받지 못해 장소가 비었습니다. 인터넷이 될 때 다시 만드세요.'
+      : !found ? `장소가 비었습니다. '${STEPS[2].name}'을 누른 뒤 다시 만드세요.`
+      : found.finding && Date.now() - found.at < PLACE_MS ? '아직 위치를 잡는 중이라 장소가 비었습니다. 잠시 뒤 다시 만드세요.'
+      : `위치를 못 잡아 장소가 비었습니다. '내위치'가 나온 뒤 '${STEPS[2].name}'을 다시 누르고 만드세요.`;
     let lost = 0;
     const pics = await Promise.all([log.fig1?.id, log.fig2, log.fig3].map(async id => {
       if (!id) return null;
       try { return await crop(await getPhoto(id)); } catch { lost++; return null; }
     }));
     save(build(form, values(log, place, Date.now()), pics), 'application/hwp+zip', reportName(log));
-    say(['내려받기 폴더에 저장했습니다. 한글에서 파란 글씨로 된 곳을 모두 고치세요.', spot?.acc > 50 && `구조대상자 위치의 오차가 약 ${spot.acc}m입니다. 확인하세요.`, lost && `사진 ${lost}장은 읽지 못해 빠졌습니다.`].filter(Boolean).join(' '));
+    say(['내려받기 폴더에 저장했습니다. 한글에서 파란 글씨로 된 곳을 모두 고치세요.', why, spot?.old && `구조대상자 위치가 누르기 ${spot.old}분 전 것입니다. 확인하세요.`, spot?.acc > 50 && `구조대상자 위치의 오차가 약 ${spot.acc}m입니다. 확인하세요.`, lost && `사진 ${lost}장은 읽지 못해 빠졌습니다.`].filter(Boolean).join(' '));
   }
 
   box.addEventListener('click', async ev => {

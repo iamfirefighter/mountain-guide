@@ -32,7 +32,7 @@ const DATE = { forest: 'forest', nps: 'nps_trail', gpx: 'gpx', osm: 'osm', geums
 function saved(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function keep(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장만 안 될 뿐 */ } }
 
-let rec = null, hold = null, cables = [], helis = [], hoists = [], helisReady = null, lastPark = null, lastNet = null, myPos = null;
+let rec = null, hold = null, cables = [], helis = [], hoists = [], helisReady = null, lastPark = null, lastNet = null, myPos = null, myFix = null;
 let manifest = { tiles: [], sources: {} }, index = [], indexReady = null, map = null, loaded = {}, tileSet = new Set();
 let offlineTiles = false, missingTiles = false, stopGps = null, searchSeq = 0, cardSeq = 0;
 let shown = restore(saved('sanak-layers')), drawn = { trails: [], points: [] }, shareAt = null;
@@ -842,11 +842,12 @@ function buttons() {
     const btn = e.currentTarget, on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
     if (on) stopEst();
+    myFix = null;
     if (!on) { stopGps?.(); stopGps = null; map?.clearMe(); return; }
     let at = null;
     stopGps = follow(navigator.geolocation, {
       async onFix({ lat, lon, acc, alt, first }) {
-        map?.setMe(lat, lon); myPos = { lat, lon };
+        map?.setMe(lat, lon); myPos = { lat, lon }; myFix = { lat, lon, acc, alt, at: Date.now() };
         let card = null;
         myAlt = alt;
         // 내 위치 카드가 떠 있는 동안 20m 넘게 움직이면 좌표도 새로 적는다.
@@ -875,7 +876,7 @@ function buttons() {
     $('shot').querySelector('button').onclick = () => { $('shot').hidden = true; document.body.classList.remove('shot'); satellite(was); map.resize(); map.clearPins(); done(); };
     return '';
   };
-  rec = recorder({ look, address: async (lat, lon) => (map ? map.address(lat, lon) : ''), box: $('card'), show: showCard, esc, nppn: (lat, lon) => spaced(encode(lat, lon)),
+  rec = recorder({ look, me: () => myFix, address: async (lat, lon) => (map ? map.address(lat, lon) : ''), box: $('card'), show: showCard, esc, nppn: (lat, lon) => spaced(encode(lat, lon)),
     alt: async (lat, lon, gps) => heightText(nearestTrail(await nearbyTiles(lat, lon), lat, lon), gps) });
   $('btn-rec').addEventListener('click', () => { stopEst(); cardSeq++; showResults(''); rec.show(); });
   $('btn-ask').addEventListener('click', () => { stopEst(); askCard(); });

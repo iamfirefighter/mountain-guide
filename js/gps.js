@@ -26,3 +26,14 @@ export function follow(geo, { onFix, onStatus }) {
   if (done) geo.clearWatch(id);
   return stop;
 }
+
+// 기록용 위치 한 번. last: 따라가는 중인 내 위치 {lat, lon, acc, alt, at}(없으면 null). 15초 안의 것이면 그대로 쓴다.
+// 더 오래됐으면(30분까지) 일단 쓰고 old(몇 분 전)를 달아 두었다가 새 위치가 오면 바꾼다. 끝내 못 잡으면 set(null).
+export function locate(geo, last, set, ms = 90000) {
+  const age = last ? Date.now() - last.at : Infinity, use = age <= 30 * 60000;
+  if (use) { const { at, ...fix } = last; set({ ...fix, old: age <= 15000 ? 0 : Math.max(1, Math.round(age / 60000)) }); if (age <= 15000) return; }
+  let stop = null, timer = null, over = false;
+  const end = fix => { if (over) return; over = true; clearTimeout(timer); stop?.(); if (fix || !use) set(fix); };
+  stop = follow(geo, { onFix: ({ first, ...fix }) => end({ ...fix, old: 0 }), onStatus: (_, stopped) => { if (stopped) end(null); } });
+  if (over) stop(); else timer = setTimeout(end, ms, null);
+}
