@@ -875,7 +875,7 @@ function buttons() {
     $('shot').querySelector('button').onclick = () => { $('shot').hidden = true; document.body.classList.remove('shot'); satellite(was); map.resize(); map.clearPins(); done(); };
     return '';
   };
-  rec = recorder({ look, address: async (lat, lon) => (map ? map.address(lat, lon) : ''), box: $('card'), show: showCard, esc, sendText, nppn: (lat, lon) => spaced(encode(lat, lon)),
+  rec = recorder({ look, address: async (lat, lon) => (map ? map.address(lat, lon) : ''), box: $('card'), show: showCard, esc, nppn: (lat, lon) => spaced(encode(lat, lon)),
     alt: async (lat, lon, gps) => heightText(nearestTrail(await nearbyTiles(lat, lon), lat, lon), gps) });
   $('btn-rec').addEventListener('click', () => { stopEst(); cardSeq++; showResults(''); rec.show(); });
   $('btn-ask').addEventListener('click', () => { stopEst(); askCard(); });

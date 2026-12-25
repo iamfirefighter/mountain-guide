@@ -28,6 +28,12 @@ export function pickFig(log, key, id) {
   if (log[key] === id) delete n[key]; else if (log[other] === id) delete n[other];
   return n;
 }
+// 보고서 칸에 바로 넣기. 이미 기록한 사진(src가 같음)이면 새로 적지 않고 그것을 쓴다.
+export function putFig(log, key, entry) {
+  const had = log.entries.find(e => e.photo && e.src && e.src === entry.src), id = had?.id ?? entry.id;
+  const n = had ? log : add(log, entry);
+  return n[key] === id ? n : pickFig(n, key, id);
+}
 export const foundAt = log => inOrder(log).filter(e => isStep(e, STEPS[2]) && Number.isFinite(e.lat)).at(-1);
 export const photoIds = log => [...inOrder(log).filter(e => e.photo).map(e => e.id), ...(log.fig1 ? [log.fig1.id] : [])];
 export function change(log, id, patch) {
@@ -57,30 +63,6 @@ export const localInput = t => `${ymd(t)}T${hm(t)}`;
 export function fromInput(v, now) {
   const t = new Date(v).getTime();
   return v && Number.isFinite(t) && t <= now ? t : null;
-}
-
-export function photoName(log, id) {
-  if (log.fig1?.id === id) return '위치도.jpg';
-  const list = inOrder(log).filter(e => e.photo), i = list.findIndex(e => e.id === id);
-  return i < 0 ? '' : `사진${two(i + 1)}_${hm(list[i].at).replace(':', '')}.jpg`;
-}
-
-export function toText(log) {
-  const out = ['[산악길라잡이] 출동 기록'];
-  let last = '';
-  for (const e of inOrder(log)) {
-    if (day(e.at) !== last) out.push('', last = day(e.at));
-    out.push([`${hm(e.at)} ${e.what}`, e.photo && photoName(log, e.id), e.nppn && `국가지점번호 ${e.nppn}`,
-      Number.isFinite(e.lat) && `위경도 ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`, Number.isFinite(e.acc) && `오차 약 ${e.acc}m`,
-      e.alt && `고도 ${e.alt}`, e.pressed && `시각 고침(누른 시각 ${hm(e.pressed)}${Number.isFinite(e.lat) ? ', 위치는 누른 자리' : ''})`].filter(Boolean).join(' · '));
-    if (e.note) out.push(`  메모: ${e.note}`);
-  }
-  const two = log.fig2 && photoName(log, log.fig2), three = log.fig3 && photoName(log, log.fig3);
-  if (log.fig1 || two || three) out.push('');
-  if (log.fig1) out.push(`구조대상자 위치도: ${photoName(log, log.fig1.id)}`);
-  if (two) out.push(`현장사진: ${two}`);
-  if (three) out.push(`인계 사진: ${three}`);
-  return out.join('\n');
 }
 
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
