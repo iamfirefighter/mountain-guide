@@ -34,11 +34,23 @@ export function nextNumber(state, mine) {
 export const clash = (state, mine) => !!numberOf(mine) && Object.keys(state?.team ?? {}).some(k => k !== mine && k < mine && numberOf(k) === numberOf(mine));
 export const isRoom = s => /^[0-9a-f]{36}$/.test(s ?? '');
 
-// 이 휴대폰·PC가 연 사건(방) 목록 [{id, me, at, place}]. 새 사건이 위, 오가도 순서는 그대로. 방은 7일 뒤 닫히니 목록에서도 뺀다.
-const KEEP_MS = 604800000, MAX_ROOMS = 30;
+// 이 휴대폰·PC가 연 사건(방) 목록 [{id, me, at, place}]. 새 사건이 위, 오가도 순서는 그대로. 방은 7일 뒤 닫히니 화면에서는 빼되(recent), 서버에서 지울 때까지는 적어 둔다(sweep).
+const KEEP_MS = 604800000, MAX_ROOMS = 30, MAX_KEPT = 300;
 export function remember(list, e, now) {
   const old = list.find(x => x.id === e.id), next = { ...old, ...e, at: old?.at ?? now };
-  return (old ? list.map(x => x.id === e.id ? next : x) : [next, ...list]).filter(x => now - x.at < KEEP_MS).slice(0, MAX_ROOMS);
+  return (old ? list.map(x => x.id === e.id ? next : x) : [next, ...list]).slice(0, MAX_KEPT);
+}
+export const recent = (list, now) => list.filter(x => now - x.at < KEEP_MS).slice(0, MAX_ROOMS);
+// 상황 종료를 깜빡한 사건: 7일이 지났으면 서버에서도 지운다. 지워진(또는 이미 없는) 방 번호를 돌려준다.
+// 휴대폰 시계는 틀릴 수 있으니, 서버가 7일이 지났다며 읽기를 막을 때(401)만 지운다. 신호가 없으면 다음에 다시 한다.
+export async function sweep(list, now, open) {
+  const shut = e => e.status === 401 || e.status === 403, gone = [];
+  for (const { id } of list.filter(x => now - x.at >= KEEP_MS)) try {
+    const r = open(id), left = await r.read().catch(e => { if (shut(e)) return 'old'; throw e; });
+    if (left === 'old') await r.end().catch(e => { if (!shut(e)) throw e; });   // 그 사이 다른 휴대폰이 지웠으면 401
+    if (!left || left === 'old') gone.push(id);
+  } catch { /* 신호 없음 */ }
+  return gone;
 }
 export const forget = (list, id) => list.filter(x => x.id !== id);
 export function parseRooms(s) {

@@ -10,7 +10,7 @@ import { formats } from './coord.js';
 import { LAYERS, restore, store, filter, hazard, cableMarks } from './layers.js';
 import { parseLink, cardText, driveLink } from './share.js';
 import { askLink, askShort, askText, cleanPhone, smsHref } from './ask.js';
-import { remember, forget, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
+import { remember, forget, recent, sweep, parseRooms, roomId, memberId, numberOf, teamName, defaultName, nextNumber, clash, isRoom, teamLink, parseTeam, ago, stale, people, sharer, room } from './live.js';
 import { sameRoute, tapped } from './route.js';
 import { onHold } from './hold.js';
 import { recorder } from './record-ui.js';
@@ -169,8 +169,10 @@ function askCard() {
 // 위치공유: 요청 문자를 보내면 방이 생기고, 구조대상자가 허용하면 위치가 지도에 바로 찍힌다.
 let live = null;
 // 이 화면이 연 사건 목록. 상황실은 여러 사건(계룡산, 서대산…)을 오가며 본다.
-let rooms = parseRooms(saved('sanak-rooms'));
-const keepRooms = e => { rooms = e.id ? remember(rooms, e, Date.now()) : forget(rooms, e.gone); keep('sanak-rooms', JSON.stringify(rooms)); };
+let kept = parseRooms(saved('sanak-rooms')), rooms = recent(kept, Date.now());      // kept: 7일이 지나 서버에서 지워야 할 것까지
+const keepRooms = e => { kept = e.id ? remember(kept, e, Date.now()) : forget(kept, e.gone); rooms = recent(kept, Date.now()); keep('sanak-rooms', JSON.stringify(kept)); };
+// 상황 종료를 깜빡한 사건은 7일이 지나면 저절로 지운다. 앱을 열 때와, 계속 켜 두는 상황실 기기를 위해 한 시간마다.
+const sweepRooms = async () => { const gone = await sweep(kept, Date.now(), id => room(LIVE_DB, id)); gone.forEach(id => keepRooms({ gone: id })); if (gone.length && !live) drawLive(); };
 const hhmm = ts => { const t = new Date(ts); return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
 // 사건 이름: 구조대상자 가까운 산과 읍면. 처음 위치가 왔을 때 한 번 정한다.
 async function placeOf(p) {
@@ -187,7 +189,7 @@ async function placeOf(p) {
 }
 function joinLive(id, make = false) {
   leaveLive();
-  let me = rooms.find(r => r.id === id)?.me ?? '';
+  let me = kept.find(r => r.id === id)?.me ?? '';
   if (!me) try { const s = JSON.parse(saved('sanak-live')); if (s.id === id) me = s.me; } catch { /* 처음 */ }
   keepRooms({ id, me });
   const l = live = { id, me, room: room(LIVE_DB, id), state: null, open: !make, down: false, show: true, share: null, say: () => {}, close: null, seen: null, card: -1 };
@@ -1103,6 +1105,7 @@ async function main() {
   hold = onHold($('map'), markPlace);
   holdHint();
   if (!openLink() || !live) try { const s = JSON.parse(saved('sanak-live')); if (LIVE_DB && isRoom(s.id)) { joinLive(s.id); if (s.on) joinCard(); else live.show = false; } } catch { /* 이어 볼 방 없음 */ }
+  if (LIVE_DB) { sweepRooms(); setInterval(sweepRooms, 3600000); }
   refresh();
 }
 
