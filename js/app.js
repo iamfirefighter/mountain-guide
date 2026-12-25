@@ -244,7 +244,7 @@ function startShare(l) {
     put: f => { l.fix = f; return l.room.put(`team/${me}`, { ...f, name: saved('sanak-team-name') ?? '' }); }, clear: () => l.room.remove(`team/${me}`),
     onFix: f => { myPos = { lat: f.lat, lon: f.lon }; map?.setMe(f.lat, f.lon); },
     onStatus: (t, stopped) => { if (l.me !== me) return; l.say(t); if (stopped) { l.share = null; keepOn(l); drawLive(); if (mine()) { $('live-mine').setAttribute('aria-pressed', false); $('live-mine').textContent = '내 위치도 공유하기'; } } },
-    onState: s => { if (l.me === me) { l.say(s === 'sent' ? `내 위치를 보냈습니다. 지도에 '${teamName(saved('sanak-team-name')) || defaultName(people(l.state, me).me || numberOf(me))}'(으)로 나옵니다.` : '내 위치를 아직 못 보냈습니다. 계속 다시 보냅니다.'); drawLive(); } },
+    onState: s => { if (s === 'sent') l.close?.now?.(); if (l.me === me) { l.say(s === 'sent' ? `내 위치를 보냈습니다. 지도에 '${teamName(saved('sanak-team-name')) || defaultName(people(l.state, me).me || numberOf(me))}'(으)로 나옵니다.` : '내 위치를 아직 못 보냈습니다. 계속 다시 보냅니다.'); drawLive(); } },
   });
   keepOn(l);
 }
@@ -306,7 +306,7 @@ async function sendTeam(say) {
 }
 async function stopShare(l, say = () => {}) {
   const s = l.share; l.share = null; keepOn(l); drawLive();
-  await s?.stop(true).then(() => { say('내 위치를 지웠습니다.'); drawLive(); }, () => say('신호가 약해 마지막 위치를 지우지 못했습니다.'));
+  await s?.stop(true).then(() => { l.close?.now?.(); say('내 위치를 지웠습니다.'); drawLive(); }, () => say('신호가 약해 마지막 위치를 지우지 못했습니다.'));
 }
 // 내 위치를 보내던 중이었는지 적어 둔다. 앱을 다시 열면 이어서 들어갈지 물어본다.
 const keepOn = l => keep('sanak-live', JSON.stringify({ id: l.id, me: l.me, on: !!l.share }));
@@ -356,7 +356,7 @@ function liveCard() {
     e.preventDefault();
     const l = live, typed = teamName($('live-name-in').value), name = typed === myDefault() ? '' : typed;
     keep('sanak-team-name', name); $('live-name-in').value = name || myDefault();
-    if (l?.share && l.fix) { await l.room.put(`team/${l.me}`, { ...l.fix, name }).then(() => say(`이름을 바꿨습니다. 다른 대원 지도에 '${name || myDefault()}'(으)로 나옵니다.`), () => say('신호가 약해 이름을 아직 못 보냈습니다. 다음 위치와 함께 보냅니다.')); drawLive(); }
+    if (l?.share && l.fix) { await l.room.put(`team/${l.me}`, { ...l.fix, name }).then(() => l.close?.now?.()).then(() => say(`이름을 바꿨습니다. 다른 대원 지도에 '${name || myDefault()}'(으)로 나옵니다.`), () => say('신호가 약해 이름을 아직 못 보냈습니다. 다음 위치와 함께 보냅니다.')); drawLive(); }
     else say(`이름을 저장했습니다. 내 위치를 공유하면 '${name || myDefault()}'(으)로 나옵니다.`);
   });
   $('live-team').addEventListener('click', () => sendTeam(say));

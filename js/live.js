@@ -58,18 +58,6 @@ export function ago(ts, now) {
 }
 export const stale = (ts, now) => now - ts > OLD_MS;
 
-// 서버가 보내는 바뀐 부분(path, data)을 지금 가진 방에 반영한다. merge: 적힌 것만 덮어쓴다.
-export function apply(state, path, data, merge = false) {
-  const keys = path.split('/').filter(Boolean);
-  const put = (node, [k, ...rest]) => {
-    if (k === undefined) return merge && data && node ? { ...node, ...data } : data;
-    const next = { ...node }, v = put(node?.[k], rest);
-    if (v === null || v === undefined) delete next[k]; else next[k] = v;
-    return next;
-  };
-  return put(state, keys);
-}
-
 const real = p => p && [p.lat, p.lon, p.acc, p.ts].every(Number.isFinite) && p.lat >= 33 && p.lat <= 39 && p.lon >= 124 && p.lon <= 132;
 export function people(state, mine) {
   const no = numbers(state?.team);
@@ -113,6 +101,7 @@ export function sharer(geo, { put, clear, onFix = () => {}, onStatus = () => {},
   };
 }
 
+const SOON_MS = 5000, LATER_MS = 30000, WAIT_ASKS = 120;
 export function room(db, id, get = (...a) => fetch(...a)) {
   const at = path => `${db}/rooms/${id}${path}.json`;
   const ask = async (path, opt) => {
@@ -129,14 +118,37 @@ export function room(db, id, get = (...a) => fetch(...a)) {
     remove: who => ask(`/${who}`, { method: 'DELETE' }),
     end: () => ask('', { method: 'DELETE' }),
     read: async () => (await ask('')).json(),          // 끝난 방이면 null
-    // 바뀔 때마다 onChange(방). 끊기면 브라우저가 스스로 다시 잇는다.
-    watch({ onChange, onDown }) {
-      let state = null;
-      const es = new EventSource(at(''));
-      for (const kind of ['put', 'patch']) es.addEventListener(kind, e => { const { path, data } = JSON.parse(e.data); state = apply(state, path, data, kind === 'patch'); onChange(state); });
-      es.addEventListener('cancel', () => { es.close(); onDown(true); });
-      es.onerror = () => onDown(es.readyState === 2);
-      return () => es.close();
+    // 계속 붙잡고 있지 않고 잠깐씩 물어본다(무료 동시 연결 100개를 쓰지 않는다). 바뀌었으면 onChange(방), 끝난 방이면 onChange(null).
+    // 구조대상자를 기다릴 때는 5초마다, 받은 뒤나 10분 넘게 기다렸으면 30초마다. 화면이 꺼져 있으면 묻지 않는다.
+    // 돌려주는 함수를 부르면 그만두고, 그 함수의 now()는 바로 한 번 묻는다.
+    watch({ onChange, onDown }, { page = document, clock = { set: (f, ms) => setTimeout(f, ms), clear: t => clearTimeout(t) } } = {}) {
+      let last, timer = null, busy = false, more = false, done = false, waited = 0;
+      const later = ms => { clock.clear(timer); timer = done || page.hidden ? null : clock.set(look, ms); };
+      async function look() {
+        if (done || page.hidden) return;
+        if (busy) { more = true; return; }
+        clock.clear(timer); timer = null; busy = true;
+        let next = SOON_MS;
+        try {
+          const state = await (await ask('')).json(), text = JSON.stringify(state);
+          if (done) return;
+          if (!real(state?.person)) waited++;
+          if (real(state?.person) || waited > WAIT_ASKS) next = LATER_MS;
+          if (!state) stop();
+          if (text !== last) { last = text; onChange(state); }
+        } catch (e) {
+          if (done) return;
+          last = undefined;
+          if (e.status === 401 || e.status === 403) stop();
+          onDown(done);
+        } finally { busy = false; }
+        if (more) { more = false; look(); } else later(next);
+      }
+      const seen = () => { if (page.hidden) later(0); else look(); };
+      function stop() { done = true; clock.clear(timer); timer = null; page.removeEventListener('visibilitychange', seen); }
+      page.addEventListener('visibilitychange', seen);
+      look();
+      return Object.assign(stop, { now: look });
     },
   };
 }
