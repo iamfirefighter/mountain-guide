@@ -170,7 +170,7 @@ export function recorder({ box, show, esc, sendText, nppn, alt, look, address })
       try { return await crop(await getPhoto(id)); } catch { lost++; return null; }
     }));
     save(build(form, values(log, place, Date.now()), pics), 'application/hwp+zip', reportName(log));
-    say(['내려받기 폴더에 저장했습니다. 한글에서 \'확인 필요\'라고 적힌 곳을 채우세요.', spot?.acc > 50 && `구조대상자 위치의 오차가 약 ${spot.acc}m입니다. 확인하세요.`, lost && `사진 ${lost}장은 읽지 못해 빠졌습니다.`].filter(Boolean).join(' '));
+    say(['내려받기 폴더에 저장했습니다. 한글에서 파란 글씨로 된 곳을 모두 고치세요.', spot?.acc > 50 && `구조대상자 위치의 오차가 약 ${spot.acc}m입니다. 확인하세요.`, lost && `사진 ${lost}장은 읽지 못해 빠졌습니다.`].filter(Boolean).join(' '));
   }
 
   box.addEventListener('click', async ev => {
