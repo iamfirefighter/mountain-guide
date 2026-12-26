@@ -68,6 +68,9 @@ export function ago(ts, now) {
   if (h < 24) return `${h}시간${m % 60 ? ` ${m % 60}분` : ''} 전`;
   return `${Math.floor(h / 24)}일${h % 24 ? ` ${h % 24}시간` : ''} 전`;
 }
+// 오차가 크면(100m 넘음) 지도에 오차만큼 원을 그린다. 원이 화면에 들어오는 지도 단계(카카오 단계: 3단계가 1px에 1m).
+export const rough = acc => acc > 100;
+export const roughLevel = acc => (rough(acc) ? Math.min(12, Math.max(4, Math.ceil(Math.log2(acc * 2 / 220 / 0.25)) + 1)) : 4);
 export const stale = (ts, now) => now - ts > OLD_MS;
 
 const real = p => p && [p.lat, p.lon, p.acc, p.ts].every(Number.isFinite) && p.lat >= 33 && p.lat <= 39 && p.lon >= 124 && p.lon <= 132;

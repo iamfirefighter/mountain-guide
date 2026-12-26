@@ -142,6 +142,7 @@ export async function createMap(el, { key, center, level }) {
       clear(live);
       for (const p of list) { const c = `${p.person ? ' person' : ' mate'}${p.old ? ' old' : ''}`; const os = [overlay(p.lat, p.lon, 'here' + c, '', null, 14), overlay(p.lat, p.lon, 'mark' + c, p.label, null, 15, 1.8)];
         if (p.color) for (const o of os) o.getContent().style.setProperty('--c', p.color);
+        if (p.person && p.ring) live.push(new K.Circle({ map, center: ll(p.lat, p.lon), radius: p.ring, strokeWeight: 2, strokeColor: '#bb2d22', strokeOpacity: 0.9, strokeStyle: 'dash', fillColor: '#bb2d22', fillOpacity: 0.1, zIndex: 6 }));
         live.push(...os); }
     },
     setMe(lat, lon) { if (me) me.setMap(null); me = overlay(lat, lon, 'me', '', null, 7); },

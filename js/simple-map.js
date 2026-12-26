@@ -156,6 +156,11 @@ export function createSimpleMap(el, { center, level }) {
     const taken = [];
     for (const [p, x, y] of seen) if (p.kind === 'peak' && p.name) label(p.name, x, y - 16, '#7a3e00', taken);
     if (v.level <= 4) for (const [p, x, y] of seen) if (p.kind === 'sign' && p.no) label(p.no, x, y + 15, '#1f62c9', taken);
+    for (const p of live) if (p.person && p.ring) {
+      const [x, y] = toScreen(v, p.lat, p.lon);
+      g.beginPath(); g.arc(x, y, p.ring / mpp(v.level), 0, 7); g.fillStyle = 'rgba(187,45,34,.1)'; g.fill();
+      g.setLineDash([7, 5]); g.strokeStyle = '#bb2d22'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+    }
     for (const p of [...pins, ...live]) {
       const [x, y] = toScreen(v, p.lat, p.lon);
       g.font = '700 13px sans-serif';
