@@ -400,7 +400,7 @@ async function fillNear(lat, lon) {
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       const r = list[Number(b.dataset.n)];
       if (!map) return;
-      map.clearPins(); map.pin(lat, lon, '여기'); map.pin(r.row[1], r.row[2], `${r.kind} ${r.text}`);
+      map.clearPins(); map.pin(lat, lon, '여기', false, dropper(lat, lon)); map.pin(r.row[1], r.row[2], `${r.kind} ${r.text}`);
       map.fit([[lat, lon], [r.row[1], r.row[2]]], panelPad());
     }));
   };
@@ -475,7 +475,7 @@ async function fillWays(seq, list, lat, lon) {
     }));
     el.querySelectorAll('button.look').forEach(b => b.addEventListener('click', () => {
       const { row } = two[Number(b.dataset.at)];
-      satellite(true); map?.clearPins(); map?.pin(row[1], row[2], row[0]); go(row[1], row[2], 1);
+      satellite(true); map?.clearPins(); map?.pin(row[1], row[2], row[0], false, dropper(lat, lon)); go(row[1], row[2], 1);
     }));
     el.querySelector('.my-pos')?.addEventListener('click', e => {
       e.currentTarget.textContent = '내 위치를 찾는 중…';
@@ -494,7 +494,7 @@ async function fillWays(seq, list, lat, lon) {
 function showWay(r, lat, lon) {
   if (!map) return;
   const { path } = r.w, end = path.at(-1);
-  map.clearPins(); map.pin(r.row[1], r.row[2], r.row[0]); map.pin(lat, lon, '여기');
+  map.clearPins(); map.pin(r.row[1], r.row[2], r.row[0]); map.pin(lat, lon, '여기', false, dropper(lat, lon));
   if (r.top) map.pin(...r.top, '내리는 곳');
   map.pickTrails([{ coords: path }]);
   map.link([r.row[1], r.row[2]], [path[0][1], path[0][0]]);
@@ -918,10 +918,11 @@ async function runSearch(text) {
     const note = wrong.length ? `<span class="tag warn">이 번호는 표지판 ${esc(wrong.map(x => x.entry[0]).join(', '))}에 잘못 적힌 번호입니다.
       실제 표지판 위치는 목록에서 고르세요.</span>` : '';
     if (map) {
-      map.pin(r.point.lat, r.point.lon, r.type === 'nppn' ? r.code : '좌표');
+      spot = { lat: r.point.lat, lon: r.point.lon };
+      map.pin(r.point.lat, r.point.lon, r.type === 'nppn' ? r.code : '좌표', false, dropSpot);
       for (const x of wrong) map.pin(x.entry[2], x.entry[3], `표지판 ${x.entry[0]} 실제 위치`);
     }
-    pointCard(r.point.lat, r.point.lon, r.type === 'nppn' ? `국가지점번호 ${r.code}` : '입력한 좌표', note);
+    pointCard(r.point.lat, r.point.lon, r.type === 'nppn' ? `국가지점번호 ${r.code}` : '입력한 좌표', note); if (spot) spot.card = cardSeq;
     showResults(wrong.length ? listHtml(wrong, '이 번호가 적힌 표지판(번호가 실제 위치와 다름)') : '');
     bindResults(wrong);
     go(r.point.lat, r.point.lon, 4);
@@ -955,10 +956,12 @@ function bindResults(results) {
     $('panel').scrollTop = 0;   // 카드는 목록 위에 있다
     if (est && !e[6]?.unknown) { showResults(''); estCard(); go(e[2], e[3], 5); return; }
     if (e[6]?.unknown) { map?.clearPins(); return unknownCard(e); }
-    if (map) { map.clearPins(); map.pin(e[2], e[3], e[1] === 'addr' ? shortAddr(e[0]) : e[0]); }
+    spot = { lat: e[2], lon: e[3] };
+    if (map) { map.clearPins(); map.pin(e[2], e[3], e[1] === 'addr' ? shortAddr(e[0]) : e[0], false, dropSpot); }
     if (e[1] === 'course') courseCard(e);
     else if (e[1] === 'sign' && e[6]?.sign) signCard(e[6].sign);
     else pointCard(e[2], e[3], e[0], e[1] === 'addr' ? '<span class="tag warn">주소로 찾은 대략 위치</span>' : '');
+    spot.card = cardSeq;
     go(e[2], e[3], 4);
   }));
   const seq = ++searchSeq;
@@ -1038,12 +1041,23 @@ function buttons() {
   addEventListener('online', band); addEventListener('offline', band);
 }
 
+// 찍거나 찾은 자리. 이름표의 ×를 누르면 표시와 그 카드를 지운다. 링크로 받은 구조대상자 위치에는 ×가 없다.
+let spot = null;
+const dropper = (lat, lon) => (spot?.lat === lat && spot.lon === lon ? dropSpot : null);
+function dropSpot() {
+  if (hold?.justHeld()) return;
+  map.clearPins();
+  if (spot?.card === cardSeq) { cardSeq++; showCard(''); }
+  spot = null;
+}
+
 function markPlace(cx, cy) {
   const r = $('map').getBoundingClientRect(), x = cx - r.left, y = cy - r.top, at = map.at(x, y);
   if (est) { navigator.vibrate?.(30); estPlace(at.lat, at.lon); return; }
-  map.clearPins(); map.pin(at.lat, at.lon, '찍은 위치');
+  spot = { lat: at.lat, lon: at.lon };
+  map.clearPins(); map.pin(at.lat, at.lon, '찍은 위치', false, dropSpot);
   showResults('');
-  pointCard(at.lat, at.lon, '찍은 위치');
+  pointCard(at.lat, at.lon, '찍은 위치'); spot.card = cardSeq;
   navigator.vibrate?.(30);
   $('hold-hint').hidden = true; keep('sanak-hold-hint', '1');
   // 찍은 자리가 카드에 가려지면 보이는 곳으로 옮긴다.

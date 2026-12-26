@@ -59,6 +59,15 @@ export function pickTrail(v, trails, x, y, tol = 14) {
   return best;
 }
 
+// 이름표 오른쪽의 ×를 눌렀는지. 손가락으로 누르기 쉽게 보이는 것보다 넓게 받는다.
+export function pickDrop(v, pins, x, y) {
+  return pins.findLast(p => {
+    if (!p.drop) return false;
+    const [a, b] = toScreen(v, p.lat, p.lon), right = a + p.w / 2;
+    return x > right - 28 && x < right + 14 && y > b - 44 && y < b - 6;
+  }) ?? null;
+}
+
 const trailStyle = t => ({
   color: trailColor(t),
   width: t.detail ? 4 : 3, dash: t.detail ? [] : [7, 5],
@@ -150,11 +159,11 @@ export function createSimpleMap(el, { center, level }) {
     for (const p of [...pins, ...live]) {
       const [x, y] = toScreen(v, p.lat, p.lon);
       g.font = '700 13px sans-serif';
-      const w = g.measureText(p.label).width + 16;
+      const text = p.drop ? `${p.label}  ×` : p.label, w = p.w = g.measureText(text).width + 16;
       const c = p.old ? '#6a7489' : p.guess ? PICKED : p.person === false ? '#1f62c9' : '#bb2d22';   // 추정 자리는 길과 같은 분홍색
       dot(x, y, 5, c, '#fff');
       g.fillStyle = c; g.beginPath(); g.rect(x - w / 2, y - 32, w, 22); g.fill();
-      g.fillStyle = '#fff'; g.fillText(p.label, x, y - 21);
+      g.fillStyle = '#fff'; g.fillText(text, x, y - 21);
     }
     if (me) {
       const [x, y] = toScreen(v, me.lat, me.lon);
@@ -191,7 +200,8 @@ export function createSimpleMap(el, { center, level }) {
   });
   const lift = e => {
     if (!fingers.delete(e.pointerId) || e.type !== 'pointerup' || multi || travel > 8) return;
-    const [x, y] = at(e), p = pickPoint(v, points, x, y);
+    const [x, y] = at(e), gone = pickDrop(v, pins, x, y), p = pickPoint(v, points, x, y);
+    if (gone) return gone.drop();
     if (p) return onPoint?.(p);
     const t = pickTrail(v, trails, x, y), c = toLatLon(v, x, y);
     if (t) return onTrail?.(t, c.lat, c.lon);
@@ -236,7 +246,7 @@ export function createSimpleMap(el, { center, level }) {
       v = { ...v, ...toLatLon(v, v.w / 2 - left / 2, v.h / 2 + bottom / 2) };
       moved();
     },
-    pin(lat, lon, text, guess = false) { pins.push({ lat, lon, label: text, guess }); draw(); },
+    pin(lat, lon, text, guess = false, drop = null) { pins.push({ lat, lon, label: text, guess, drop, w: 0 }); draw(); },
     clearPins() { pins = []; rects = []; draw(); },
     setLive(list) { live = list; draw(); },
     setMe(lat, lon) { me = { lat, lon }; draw(); },

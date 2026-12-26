@@ -120,7 +120,17 @@ export async function createMap(el, { key, center, level }) {
       return (await Promise.all([ask({ location: ll(lat, lon), radius: 20000, sort: K.services.SortBy.DISTANCE }), ask({ location: ll(lat, lon) })])).flat();
     },
     // 정확한 자리에는 과녁 점을, 이름표는 그 위에 띄운다.
-    pin(lat, lon, label, guess = false) { const c = guess ? ' guess' : ''; pins.push(overlay(lat, lon, 'here' + c, '', null, guess ? 12 : 10), overlay(lat, lon, 'mark' + c, label, null, guess ? 13 : 11, 1.8)); },
+    // drop을 주면 이름표에 ×가 붙고, 누르면 drop을 부른다.
+    pin(lat, lon, label, guess = false, drop = null) {
+      const c = guess ? ' guess' : '', tag = overlay(lat, lon, 'mark' + c, label, null, guess ? 13 : 11, 1.8);
+      if (drop) {
+        const x = document.createElement('button');
+        x.type = 'button'; x.className = 'drop'; x.textContent = '×'; x.setAttribute('aria-label', '찍은 위치 지우기');
+        x.addEventListener('click', e => { e.stopPropagation(); drop(); });
+        tag.getContent().append(x);
+      }
+      pins.push(overlay(lat, lon, 'here' + c, '', null, guess ? 12 : 10), tag);
+    },
     // 찍은 자리에서 등산로의 가장 가까운 자리까지 잇는 선. 고른 길과 함께 지워진다.
     link(from, to) {
       picked.push(new K.Polyline({ map, path: [ll(...from), ll(...to)], strokeWeight: 3, strokeColor: '#14213a', strokeOpacity: 0.9, strokeStyle: 'shortdash', zIndex: 10 }),
