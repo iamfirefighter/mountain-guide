@@ -1,6 +1,6 @@
 // 화면 연결: 검색 · 조각 그리기 · 카드 · 버튼 · 신호 끊김 표시.
 import { KAKAO_JS_KEY, VWORLD_PROXY, VWORLD_LAYER, NAVI_PROXY, LIVE_DB, START, TILE_MAX_LEVEL, OSM_MAX_LEVEL } from './config.js';
-import { search, classify, withPlaces } from './search.js';
+import { search, classify, withPlaces, withRest } from './search.js';
 import { encode } from './nppn.js';
 import { keysForBounds, keysAround, load, nearestTrail, heightText, heightRange } from './tiles.js';
 import { createMap } from './map.js';
@@ -898,19 +898,23 @@ async function runSearch(text) {
   const mine = named ? await whereAmI() : null, from = mine ?? (map && map.level() <= 9 ? map.center() : null);
   if (ask !== askSeq) return;
   const scope = from ? { ...from, radiusKm: 20 } : undefined;
-  let pool = index, addrs = [];
+  let pool = index, addrs = [], more = [];
   if (map && navigator.onLine && classify(text).type === 'name' && text.trim()) {
     showResults('<div class="r-head">찾는 중…</div>');
     const at = from ?? map.center();
-    // 우리 자료에 없는 봉우리를 카카오에서 보충한다. 늦으면 우리 자료만으로 보여 준다.
+    // 카카오에서 찾은 곳을 보탠다. 3초까지 온 것만 쓰고, 하나도 안 왔으면 5초 더 기다린다.
     const wait = p => Promise.race([p.catch(() => []), new Promise(res => setTimeout(res, 3000, []))]);
-    const [more, found] = await Promise.all([wait(map.places(text.trim(), at.lat, at.lon)), isPlaceName(text) ? wait(map.regions(text.trim())) : []]);
+    const all = map.places(text.trim(), at.lat, at.lon, more).catch(() => []), late = ms => Promise.race([all, new Promise(res => setTimeout(res, ms))]);
+    const [, found] = await Promise.all([late(3000).then(() => more.length || late(5000)), isPlaceName(text) ? wait(map.regions(text.trim())) : []]);
     if (ask !== askSeq) return;
     pool = withPlaces(index, more, text);
-    addrs = found.map(a => ({ entry: [a.name, 'addr', a.lat, a.lon, '', 'kakao', { addr: '주소로 찾은 대략 위치' }], ...(from ? { km: away(from.lat, from.lon, a.lat, a.lon).m / 1000 } : {}) })).sort((a, b) => a.km - b.km);
+    addrs = found.map(a => ({ entry: [a.name, 'addr', a.lat, a.lon, '', 'kakao', { addr: '주소로 찾은 대략 위치' }], score: 1, ...(from ? { km: away(from.lat, from.lon, a.lat, a.lon).m / 1000 } : {}) })).sort((a, b) => a.km - b.km);
   }
-  const r = search(pool, text, scope), wide = !!r.wide && !addrs.length;
+  const r = search(pool, text, scope);
   if (addrs.length) r.results = [...addrs, ...r.results.filter(x => x.score >= 1)];   // 주소를 찾았으면 비슷하기만 한 이름은 뺀다
+  // 표지판 번호를 찾는 중이면 가게 따위를 섞지 않는다
+  if (r.type === 'name' && !r.sign && !r.missing && more.length) { r.results = withRest(r.results, more, text, from); r.mountain = ''; }
+  const wide = !!r.wide && !addrs.length && !r.results.some(x => x.km <= 20);
   if (r.type === 'coord' || r.type === 'nppn') {
     if (!r.point) { showResults('<div class="r-head">번호를 해석하지 못했습니다</div>'); return; }
     if (est) { showResults(''); estCard(); go(r.point.lat, r.point.lon, 5); return; }
@@ -944,7 +948,7 @@ function listHtml(results, head) {
   return `<div class="r-head">${esc(head)}</div><ul>${results.map((x, i) => {
     const e = x.entry, extra = e[6] ?? {};
     const label = e[1] === 'course' && extra.course && extra.course !== e[0] ? `${e[0]} — ${extra.course}` : e[0];
-    return `<li><button data-i="${i}"><span class="r-name">${esc(plainWords(label))}</span><span class="r-meta">${[esc(KIND[e[1]] ?? e[1]), extra.unknown ? '정확한 위치 확인 필요' : e[4] !== e[0] && esc(e[4]), x.km !== undefined && !extra.unknown && `<b>${x.km < 1 ? `${Math.round(x.km * 100) * 10}m` : `${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`}</b>`].filter(Boolean).join(' · ')}</span><span class="r-meta rg" data-i="${i}">${esc(extra.addr ?? '')}</span></button></li>`;
+    return `<li><button data-i="${i}"><span class="r-name">${esc(plainWords(label))}</span><span class="r-meta">${[esc(extra.kind ?? KIND[e[1]] ?? e[1]), extra.unknown ? '정확한 위치 확인 필요' : e[4] !== e[0] && esc(e[4]), x.km !== undefined && !extra.unknown && `<b>${x.km < 1 ? `${Math.round(x.km * 100) * 10}m` : `${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`}</b>`].filter(Boolean).join(' · ')}</span><span class="r-meta rg" data-i="${i}">${esc(extra.addr ?? '')}</span></button></li>`;
   }).join('')}</ul>`;
 }
 

@@ -5,6 +5,7 @@ import { parseCoord } from './coord.js';
 import { OUT } from './est-find.js';
 
 const MIN_SCORE = 0.6, MAX_RESULTS = 20, MAX_SAME = 60, TWIN_KM = 0.3, PLACE_KM = 0.7, MTN_KM = 12, AREA_KM = 2;
+const MTN = /관광,명소 > (산봉우리|산|바위|고개|계곡|폭포|동굴)(?:$| )|절,사찰/;
 const spotLike = e => e[1] === 'peak' || e[1] === 'landmark';
 const bareOf = s => s.replace(/\s/g, '');
 const lastWord = s => s.trim().split(/\s+/).at(-1);
@@ -56,11 +57,38 @@ export function searchNames(index, text, scope) {
 export function withPlaces(index, places, text = '') {
   const more = [];
   for (const p of places) {
-    if (!/관광,명소 > (산봉우리|산|바위|고개|계곡|폭포|동굴)(?:$| )|절,사찰/.test(p.kind) && (bareOf(p.name) !== bareOf(text) || OUT.test(p.kind))) continue;
+    if (!MTN.test(p.kind) && (bareOf(p.name) !== bareOf(text) || OUT.test(p.kind))) continue;
     const name = lastWord(p.name), had = e => e[2] && (e[1] === 'peak' || e[1] === 'landmark') && lastWord(e[0]) === name && km(e[2], e[3], p.lat, p.lon) < PLACE_KM;
-    if (!index.some(had) && !more.some(had)) more.push([p.name, /산봉우리|> 산$/.test(p.kind) ? 'peak' : 'landmark', p.lat, p.lon, '', 'kakao', { addr: p.addr }]);
+    if (!index.some(had) && !more.some(had)) more.push([p.name, /산봉우리|> 산$/.test(p.kind) ? 'peak' : 'landmark', p.lat, p.lon, '', 'kakao', { addr: p.addr, ...(MTN.test(p.kind) ? {} : { kind: kindWord(p) }) }]);
   }
   return [...index, ...more];
+}
+
+// 목록에 적을 종류. 맨 끝 분류가 가게 이름이면(CU 금산점) 그 앞 분류를 쓴다.
+function kindWord(p) {
+  const parts = String(p.kind ?? '').split(' > ').filter(Boolean), last = parts.at(-1) ?? '';
+  if (/지하철/.test(p.kind)) return '지하철역';
+  return ((bareOf(p.name).startsWith(bareOf(last)) && parts.at(-2)) || last || '장소').replace(/,/g, '·');
+}
+
+// 카카오가 찾은 나머지도 모두 붙인다. 이름이 같은 곳 → 같은 이름의 곳과 역 → 찾는 말이 든 곳 → 20km 안의 발음이 비슷한 우리 자료 → 나머지 → 먼 비슷한 이름, 저마다 가까운 순.
+// from: 거리를 잴 자리. 없으면 카카오가 준 순서대로 두고 거리는 적지 않는다.
+export function withRest(results, places, text, from) {
+  const bare = bareOf(text), words = String(text).trim().split(/\s+/), tiers = [[], [], []], seen = [];
+  const had = (p, name) => results.some(({ entry: e }) => e[2] && (bareOf(e[0]) === name && km(e[2], e[3], p.lat, p.lon) < 0.05
+    || MTN.test(p.kind) && spotLike(e) && lastWord(e[0]) === lastWord(p.name) && km(e[2], e[3], p.lat, p.lon) < PLACE_KM));
+  for (const p of places) {
+    const name = bareOf(p.name);
+    if (seen.some(s => s.name === name && km(s.lat, s.lon, p.lat, p.lon) < 0.05) || had(p, name)) continue;
+    seen.push({ name, lat: p.lat, lon: p.lon });
+    const station = /지하철|기차역/.test(p.kind) && bareOf(p.name.split(' ').slice(0, -1).join('')) === bare;
+    const tier = name === bare || station ? 0 : words.every(w => p.name.includes(w) || p.kind.includes(w)) || name.includes(bare) ? 1 : 2;
+    const type = MTN.test(p.kind) ? (/산봉우리|> 산$/.test(p.kind) ? 'peak' : 'landmark') : 'place';
+    tiers[tier].push({ entry: [p.name, type, p.lat, p.lon, '', 'kakao', { addr: p.addr, ...(type === 'place' ? { kind: kindWord(p) } : {}) }], score: 0, ...(from ? { km: km(from.lat, from.lon, p.lat, p.lon) } : {}) });
+  }
+  if (from) for (const t of tiers) t.sort((a, b) => a.km - b.km);
+  const like = results.filter(r => r.score < 1), near = r => !(r.km > 20);
+  return [...results.filter(r => r.score >= 1), ...tiers[0], ...tiers[1], ...like.filter(near), ...tiers[2], ...like.filter(r => !near(r))];
 }
 
 // 번호가 잘못 적힌 표지판은 그 번호로도 색인에 들어 있다. 같은 표지판의 다른 줄(위치번호)을 돌려준다.
@@ -97,7 +125,7 @@ export function search(index, text, scope) {
   const hits = signs.filter(s => s.no === no);
   if (hits.length) {
     const results = hits.map(({ entry }) => ({ entry, score: 1, ...(scope ? { km: km(scope.lat, scope.lon, entry[2], entry[3]) } : {}) }));
-    return { type: 'name', results: results.sort((a, b) => (a.km ?? 0) - (b.km ?? 0)), wide: false };
+    return { type: 'name', results: results.sort((a, b) => (a.km ?? 0) - (b.km ?? 0)), wide: false, sign: true };
   }
   const missing = signs.some(s => s.no && s.no.split(' ')[0] === no.split(' ')[0]);
   const m = inMountain(index, c.text, scope);

@@ -107,13 +107,15 @@ export async function createMap(el, { key, center, level }) {
       { location: ll(lat, lon), radius: 10000, sort: K.services.SortBy.DISTANCE }));
     },
     // 이름으로 카카오 장소 찾기: 지금 보는 곳 둘레와 전국. [{name, kind, lat, lon, addr}]
-    async places(text, lat, lon) {
+    // got을 주면 오는 대로 거기에도 담는다. 신호가 느려도 먼저 온 것은 쓸 수 있다.
+    async places(text, lat, lon, got = []) {
       const P = new K.services.Places();
       const ask = opt => new Promise(res => {
         const all = [];
         P.keywordSearch(text, (r, st, page) => {
           if (st !== K.services.Status.OK) return res(all);
-          all.push(...r.map(x => ({ name: x.place_name, kind: x.category_name, lat: Number(x.y), lon: Number(x.x), addr: x.address_name })));
+          const rows = r.map(x => ({ name: x.place_name, kind: x.category_name, lat: Number(x.y), lon: Number(x.x), addr: x.address_name }));
+          all.push(...rows); got.push(...rows);
           if (page?.hasNextPage) page.nextPage(); else res(all);
         }, opt);
       });
