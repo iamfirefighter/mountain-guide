@@ -57,11 +57,13 @@ function startLive() {
       if (!box.className) sent();
     } catch { /* 신호가 없으면 다음에 다시 본다 */ }
   }
-  $('how').textContent = "위치를 '허용'하면 구조대에 바로 전해지고, 화면을 켜 둔 동안 3분마다 다시 보냅니다. 배터리를 아끼려면 화면을 꺼도 됩니다. 마지막 위치는 구조대 지도에 남고, 상황이 끝나면 지웁니다.";
+  // 화면이 꺼지면 다시 보내기가 멈춘다. 꺼도 된다는 말은 한 번 전해진 뒤에만 한다.
+  const how = ok => { $('how').textContent = `위치를 '허용'하면 구조대에 바로 전해지고, 화면을 켜 둔 동안 3분마다 다시 보냅니다. ${ok ? '배터리를 아끼려면 화면을 꺼도 됩니다. ' : ''}마지막 위치는 구조대 지도에 남고, 상황이 끝나면 지웁니다.`; };
+  how(false);
   $('send').textContent = '문자로 보내기'; $('stop').hidden = false;
   share = sharer(navigator.geolocation, {
     put: f => r.put('person', f), clear: () => r.remove('person'), onFix: showFix, onStatus: showStatus,
-    onState(s, e) { if (s === 'sent') { const first = !sentAt; sentAt = Date.now(); $('send').textContent = '문자로 한 번 더 보내기'; sent(); if (first) look(); } else if (e.status === 401 && !sentAt) say('위치 공유가 끝났거나 아직 준비되지 않은 링크입니다. 파란 버튼을 눌러 문자로 보내 주세요.', true); else say('아직 구조대에 전달되지 않았습니다. 계속 다시 보냅니다. 급하면 파란 버튼을 눌러 문자로 보내 주세요.', true); },
+    onState(s, e) { if (s === 'sent') { const first = !sentAt; sentAt = Date.now(); how(true); $('send').textContent = '문자로 한 번 더 보내기'; sent(); if (first) look(); } else if (e.status === 401 && !sentAt) say('위치 공유가 끝났거나 아직 준비되지 않은 링크입니다. 파란 버튼을 눌러 문자로 보내 주세요.', true); else say('아직 구조대에 전달되지 않았습니다. 계속 다시 보내고 있으니 화면을 끄지 말고 기다려 주세요. 급하면 파란 버튼을 눌러 문자로 보내 주세요.', true); },
   });
   clock = setInterval(() => share?.tick(), 15000);
   const mates = setInterval(look, 60000);
