@@ -72,7 +72,7 @@ export function recorder({ box, show, esc, nppn, alt, look, address, me }) {
       return `${head}<li data-id="${esc(e.id)}"><button type="button" class="rec-row" data-do="open" aria-expanded="${open === e.id}"><b>${hm(e.at)}</b><span><strong>${esc(e.what)}${e.pressed ? ' <em>고침</em>' : ''}${Object.keys(FIG).filter(k => log[k] === e.id).map(k => ` <em>${FIG[k]}</em>`).join('')}</strong>${spot ? `<small>${spot}</small>` : ''}${e.note ? `<small class="rec-memo">${esc(e.note)}</small>` : ''}</span>${e.photo ? '<img alt="기록한 사진" hidden>' : ''}<i aria-hidden="true">고치기</i></button>${form}</li>`;
     }).join('');
     const pick = store.logs.length < 2 ? '' : `<label class="rec-pick">보는 기록 <select>${[...store.logs].reverse().map(l => `<option value="${esc(l.id)}"${l.id === store.cur ? ' selected' : ''}>${esc(day(inOrder(l)[0]?.at ?? l.at))} ${hm(inOrder(l)[0]?.at ?? l.at)} · ${l.entries.length}건</option>`).join('')}</select></label>`;
-    show(`<div id="rec"><h2>출동 기록</h2><p class="small">누르면 그 시각이 적힙니다. 이 휴대폰에만 저장됩니다.</p>${pick}
+    show(`<div id="rec"><div class="rec-top"><h2>출동 기록</h2><button type="button" class="rec-wipe" data-do="wipe">이 기록 지우기</button></div><p class="small">누르면 그 시각이 적힙니다. 이 휴대폰에만 저장됩니다.</p>${pick}
       <div class="rec-steps">${STEPS.map((s, i) => { const e = lastOf(log, s); return `<button type="button" data-step="${i}"${e ? ' class="done"' : ''}>${esc(s.name)}${e ? `<small>${hm(e.at)}</small>` : ''}</button>`; }).join('')}</div>
       <p class="rec-msg" role="status">${esc(msg)}</p>
       ${rows ? `<ol class="rec-list">${rows}</ol>
@@ -82,7 +82,7 @@ export function recorder({ box, show, esc, nppn, alt, look, address, me }) {
         <label><img id="rec-f2" alt="현장사진" hidden><b>현장사진</b><small>${log.fig2 ? '눌러서 바꾸기' : '눌러서 넣기'}</small><input type="file" accept="image/*" data-fig="fig2"></label>
         <label><img id="rec-f3" alt="인계 사진" hidden><b>인계 사진</b><small>${log.fig3 ? '눌러서 바꾸기' : '눌러서 넣기'}</small><input type="file" accept="image/*" data-fig="fig3"></label></div>
       <button type="button" class="rec-send" data-do="report">동향보고 만들기 (한글 파일)</button>` : ''}
-      <div class="rec-end">${rows ? '<button type="button" data-do="new">새 출동 기록 시작</button>' : ''}${rows || store.logs.length > 1 ? '<button type="button" data-do="wipe">이 기록 지우기</button>' : ''}</div></div>`);
+      ${rows ? '<div class="rec-end"><button type="button" data-do="new">새 출동 기록 시작</button></div>' : ''}</div>`);
     for (const id of photoIds(log)) getPhoto(id).then(b => {
       if (!b) return;
       const u = URL.createObjectURL(b); urls.push(u);
@@ -184,7 +184,8 @@ export function recorder({ box, show, esc, nppn, alt, look, address, me }) {
     if (FIG[act]) { const ok = edit(l => pickFig(l, act, id)); if (ok) { open = ''; render(cur()[act] ? `보고서 '${FIG[act]}' 칸에 넣었습니다.` : `보고서 '${FIG[act]}' 칸에서 뺐습니다.`); } }
     if (act === 'report') saveReport().catch(() => say('동향보고를 만들지 못했습니다. 인터넷이 될 때 다시 누르세요.'));
     if (act === 'new' && confirm('새 출동 기록을 시작할까요? 지금 기록은 남아 있습니다.')) { const l = fresh(Date.now()); open = ''; if (write({ cur: l.id, logs: [...store.logs, l] })) render(); }
-    if (act === 'wipe' && confirm('이 출동의 기록과 사진을 모두 지울까요? 되돌릴 수 없습니다. 보고서를 다 쓴 뒤에 지우세요.')) {
+    if (act === 'wipe' && store.logs.length < 2 && !cur().entries.length && !cur().fig1) say('지울 기록이 없습니다.');
+    else if (act === 'wipe' && confirm('이 출동의 기록과 사진을 모두 지울까요? 되돌릴 수 없습니다. 보고서를 다 쓴 뒤에 지우세요.')) {
       const gone = cur(), logs = store.logs.filter(l => l !== gone);
       photoIds(gone).forEach(cutPhoto);
       open = ''; if (write({ cur: logs.at(-1)?.id ?? '', logs })) render('지웠습니다.');

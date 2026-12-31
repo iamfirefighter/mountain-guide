@@ -218,7 +218,9 @@ main{flex:1;position:relative;min-height:0}
 :is(.rec-form,.rec-pick) :is(input,textarea,select){display:block;width:100%;min-height:46px;margin-top:4px;padding:8px 10px;font:inherit;font-weight:400;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink)}
 .rec-form div,.rec-end{display:flex;gap:8px}
 :is(.rec-form div,.rec-end) button{flex:1;min-height:46px;background:var(--paper)}
-.rec-end [data-do=wipe],.rec-form [data-do=drop]{color:var(--red)}
+.rec-form [data-do=drop]{color:var(--red)}
+.rec-top{display:flex;align-items:center;gap:12px;margin-bottom:6px}.rec-top h2{margin:0}
+.rec-wipe{min-height:44px;padding:0 14px;border:1px solid var(--red);border-radius:8px;background:var(--paper);color:var(--red);font-size:15px;font-weight:700}
 .rec-send{width:100%;min-height:54px;margin-top:12px;border:0;border-radius:8px;background:var(--act);color:var(--on-act);font-size:17px;font-weight:700}
 .rec-end{margin-top:16px}
 @media (max-width:480px){.bar>div{gap:6px;padding:8px 6px}.bar button{flex-direction:column;gap:2px;font-size:14px}}

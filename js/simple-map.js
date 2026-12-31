@@ -61,7 +61,7 @@ export function pickTrail(v, trails, x, y, tol = 14) {
 
 // 이름표 오른쪽의 ×를 눌렀는지. 손가락으로 누르기 쉽게 보이는 것보다 넓게 받는다.
 export function pickDrop(v, pins, x, y) {
-  return pins.findLast(p => {
+  return [...pins].reverse().find(p => {
     if (!p.drop) return false;
     const [a, b] = toScreen(v, p.lat, p.lon), right = a + p.w / 2;
     return x > right - 28 && x < right + 14 && y > b - 44 && y < b - 6;

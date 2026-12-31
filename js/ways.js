@@ -1,6 +1,7 @@
 // 차 + 도보: 주차장마다 걷는 길을 찾고, 차 시간을 더해 빠른 두 곳을 고른다.
 import { walk, entries, flood } from './walk.js';
 import { away } from './rescue.js';
+import { cutoff } from './live.js';
 
 const MOST = 5, STARTS = 3, OTHER_M = 1000, SAME_M = 300, SURE = 10;   // SURE: 차를 댈 수 있는지 모르는 출발점은 10분 넘게 빨라야 앞에 온다
 
@@ -127,7 +128,7 @@ const spot = (lat, lon) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 export const carUrl = (proxy, from, list) => `${proxy}/car?${new URLSearchParams({ from: spot(from.lat, from.lon), to: list.map(r => spot(r.row[1], r.row[2])).join(';') })}`;
 export async function carTimes(proxy, from, list, waitMs = 10000) {
   try {
-    const r = await fetch(carUrl(proxy, from, list), { signal: AbortSignal.timeout(waitMs) });
+    const r = await fetch(carUrl(proxy, from, list), { signal: cutoff(waitMs) });
     const got = r.ok ? await r.json() : null;
     return Array.isArray(got) && got.some(Boolean) ? got : null;
   } catch { return null; }

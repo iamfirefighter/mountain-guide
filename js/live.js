@@ -116,11 +116,17 @@ export function sharer(geo, { put, clear, onFix = () => {}, onStatus = () => {},
   };
 }
 
+// ms 뒤에 요청을 끊는 신호. 오래된 아이폰(iOS 15 이하)에는 AbortSignal.timeout이 없다.
+export function cutoff(ms) {
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal;
+}
+
 const SOON_MS = 5000, LATER_MS = 30000, WAIT_ASKS = 120;
 export function room(db, id, get = (...a) => fetch(...a)) {
   const at = path => `${db}/rooms/${id}${path}.json`;
   const ask = async (path, opt) => {
-    const r = await get(at(path), { signal: AbortSignal.timeout(WAIT_MS), ...opt });
+    const r = await get(at(path), { signal: cutoff(WAIT_MS), ...opt });
     if (!r.ok) throw Object.assign(new Error(`live ${r.status}`), { status: r.status });
     return r;
   };
